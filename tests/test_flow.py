@@ -540,3 +540,18 @@ async def test_api_refuses_other_hosts_and_cross_site_writes(env):
         assert r.status_code == 200
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8765") as c:
         assert (await c.get("/api/overview")).status_code == 200
+
+
+def test_agent_output_is_coerced_to_the_schema():
+    """Output steered by MR content must not carry markup or unknown values into the DB/UI."""
+    from review_desk.agents.schema import normalize
+    out = normalize({"verdict": "<img src=x onerror=alert(1)>", "summary": 5,
+                     "previous_threads": [{"thread_id": "d1", "status": "<b>x</b>", "comment": "c"},
+                                          {"thread_id": "d2", "status": "fixed", "comment": "ok"}],
+                     "findings": [{"severity": "<script>", "file": "a.py", "line": "1<img>", "side": "x", "body": "b"},
+                                  {"severity": "critical", "file": None, "line": 3, "dropped": "yes"}, "junk"]})
+    assert out["verdict"] == "approve_with_comments" and out["summary"] == ""
+    assert out["previous_threads"] == [{"thread_id": "d2", "status": "fixed", "comment": "ok"}]
+    f1, f2 = out["findings"]
+    assert (f1["severity"], f1["file"], f1["line"], f1["side"]) == ("minor", "a.py", None, "new")
+    assert (f2["severity"], f2["line"], f2["dropped"]) == ("critical", None, False)

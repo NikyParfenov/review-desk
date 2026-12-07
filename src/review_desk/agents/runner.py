@@ -17,7 +17,7 @@ import shutil
 import signal
 from pathlib import Path
 
-from .schema import REVIEW_SCHEMA
+from .schema import REVIEW_SCHEMA, normalize
 from .skills import plugin_overrides
 
 READ_TOOLS = [
@@ -181,7 +181,7 @@ async def run_agent(backend: str, prompt: str, workdir: Path, run_dir: Path, set
     if backend == "claude":
         if proc.returncode and not stdout.strip():
             raise AgentError(f"claude exited {proc.returncode}: {stderr[-800:]}")
-        out = parse_claude(stdout)
+        out = normalize(parse_claude(stdout))
         act = claude_activity(claude_events(stdout))
         (run_dir / "activity.json").write_text(json.dumps(act, indent=1))
         out["agent_run"] = {"skill": skill, "skill_used": skill_used(skill, act["skills"]) if skill else None, **act}
@@ -189,6 +189,6 @@ async def run_agent(backend: str, prompt: str, workdir: Path, run_dir: Path, set
     if proc.returncode:
         raise AgentError(f"codex exited {proc.returncode}: {stderr[-800:]}")
     last = run_dir / "codex-last-message.json"
-    out = _json_from_text(last.read_text() if last.exists() else stdout)
+    out = normalize(_json_from_text(last.read_text() if last.exists() else stdout))
     out["agent_run"] = {"skill": skill, "skill_used": None}  # codex exec output does not show skill use
     return out

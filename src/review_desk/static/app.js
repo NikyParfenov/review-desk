@@ -360,7 +360,7 @@ async function showReview(id, quiet = false) {
     if (summary) html += `<div class="summary">${esc(summary)}</div>`;
     if (res.open_threads?.length) html += `<h3>Open threads (waiting for author)</h3><ul class="threads">${res.open_threads.map((t) => `<li>${threadRef(threads[t], t)}</li>`).join("")}</ul>`;
     if (res.previous_threads?.length) html += `<h3>My earlier comments</h3><ul class="threads">${res.previous_threads.map((p) =>
-      `<li>${threadRef(threads[p.thread_id], p.thread_id)} — <b>${THREAD[p.status] || p.status}</b> — ${esc(p.comment ?? p.comment_ru)}</li>`).join("")}</ul>`;
+      `<li>${threadRef(threads[p.thread_id], p.thread_id)} — <b>${esc(THREAD[p.status] || p.status)}</b> — ${esc(p.comment ?? p.comment_ru)}</li>`).join("")}</ul>`;
     const arch = res.architecture ?? res.architecture_ru;
     if (arch) html += `<h3>🏗 Architecture</h3><div class="summary">${esc(arch)}</div>`;
     const live = findings.filter((f) => !f.dropped), dropped = findings.filter((f) => f.dropped);
@@ -392,8 +392,8 @@ function threadRef(t, id) {
 }
 
 function findingCard(f) {
-  const [icon, , cls] = SEV[f.severity];
-  const loc = f.file ? `<code>${esc(f.file)}${f.line ? ":" + f.line : ""}${f.side === "old" ? " (old)" : ""}</code>` : '<span class="muted">whole MR</span>';
+  const [icon, , cls] = SEV[f.severity] || SEV.minor;
+  const loc = f.file ? `<code>${esc(f.file)}${f.line ? ":" + esc(f.line) : ""}${f.side === "old" ? " (old)" : ""}</code>` : '<span class="muted">whole MR</span>';
   return `<div class="finding ${f.selected ? "" : "off"}" data-f="${f.id}">
     <div class="top">
       <input type="checkbox" data-sel ${f.selected ? "checked" : ""} ${f.posted_url ? "disabled" : ""}>
