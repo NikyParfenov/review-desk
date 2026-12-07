@@ -106,7 +106,8 @@ def env(tmp_path, monkeypatch):
     svc = Service(store, transport=httpx.MockTransport(handler))
     repo_id = store.add_repo({"name": "x", "base_url": "https://gl", "path": "grp/x", "git_url": str(origin),
                               "backend": "claude"})
-    return {"svc": svc, "store": store, "repo_id": repo_id, "posted": posted, "discussions": discussions, "requested": requested, "head2": head2, "head1": head1}
+    return {"svc": svc, "store": store, "repo_id": repo_id, "posted": posted, "discussions": discussions, "requested": requested, "head2": head2, "head1": head1,
+            "base": base}
 
 
 async def test_refresh_detects_follow_up(env):
@@ -501,7 +502,9 @@ async def test_repo_skill_is_saved_and_old_databases_get_the_column(env, tmp_pat
     db.execute("INSERT INTO repos (name, base_url, path, created_at) VALUES ('x', 'https://g', 'g/x', 0)")
     db.commit()
     db.close()
-    assert Store(old).repos()[0]["skill"] == ""
+    migrated = Store(old).repos()[0]
+    assert migrated["skill"] == "" and migrated["codex_skill"] == ""
+    assert (migrated["jira_url"], migrated["jira_email"], migrated["jira_keys"]) == ("", "", "")
 
 
 async def test_review_uses_repo_skill_unless_the_row_picks_another(env, monkeypatch):
@@ -585,3 +588,46 @@ def test_agent_output_is_coerced_to_the_schema():
     f1, f2 = out["findings"]
     assert (f1["severity"], f1["file"], f1["line"], f1["side"]) == ("minor", "a.py", None, "new")
     assert (f2["severity"], f2["line"], f2["dropped"]) == ("critical", None, False)
+
+
+# ---------- Jira settings ----------
+
+@pytest.fixture
+def fake_keyring(monkeypatch):
+    """In-memory keyring, so Keychain code runs for real without touching the macOS Keychain."""
+    import keyring as kr
+    from review_desk import keychain as kc
+    data = {}
+    monkeypatch.setattr(kr, "get_password", lambda s, a: data.get((s, a)))
+    monkeypatch.setattr(kr, "set_password", lambda s, a, p: data.__setitem__((s, a), p))
+    monkeypatch.setattr(kr, "delete_password", lambda s, a: data.pop((s, a)))
+    monkeypatch.setattr(kc, "_cache", {})
+    return data
+
+
+async def test_jira_settings_saved_and_token_in_keychain(env, fake_keyring):
+    from review_desk.app import create_app
+    app = create_app(env["svc"])
+    app.state.svc = env["svc"]
+    repo = env["store"].repo(env["repo_id"])
+    body = {k: repo[k] for k in ("name", "project", "base_url", "path", "git_url", "backend", "instructions")}
+    jira = {"jira_url": "https://x.atlassian.net/jira/", "jira_email": "me@x.io", "jira_keys": "ABC, DEF"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8765") as c:
+        before = (await c.get("/api/overview")).json()["repos"][0]
+        assert before["has_jira_token"] is False
+        r = await c.put(f"/api/repos/{env['repo_id']}", json={**body, **jira, "jira_token": "jira-secret"})
+        assert r.status_code == 200
+        after = (await c.get("/api/overview")).json()["repos"][0]
+    saved = env["store"].repo(env["repo_id"])
+    assert {k: saved[k] for k in jira} == jira
+    assert keychain.get_jira_token("https://x.atlassian.net", "me@x.io") == "jira-secret"
+    assert ("review-desk", f"{config.HOME.resolve()}:jira:https://x.atlassian.net:me@x.io") in fake_keyring
+    assert after["has_jira_token"] is True and "jira-secret" not in json.dumps(after)
+    assert b"jira-secret" not in config.DB_PATH.read_bytes()
+
+
+def test_commit_subjects(env):
+    from review_desk.gitcache import GitCache
+    git = GitCache(env["repo_id"], env["store"].repo(env["repo_id"])["git_url"], {})
+    git._sync(7, "main", [env["head2"]])
+    assert git.commit_subjects(env["base"], env["head2"]) == ["v1", "v2"]  # oldest first

@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from . import config, keychain
 from .agents.prompt import build_prompt, write_context
 from .agents.runner import AgentError, available_backends, pick_backend, run_agent
+from .providers.jira import jira_base
 from .agents.schema import SEVERITIES
 from .gitcache import GitCache
 from .providers.gitlab import GitLab
@@ -357,7 +358,10 @@ class Service:
                 desc = (m.get("description") or "").strip()
                 mrs.append({**{k: v for k, v in m.items() if k not in ("threads", "description")},
                             "description_preview": desc[:600] + ("…" if len(desc) > 600 else ""), "review": r})
+            jira = bool(repo.get("jira_url") and repo.get("jira_email"))
             out.append({"repo": repo, "has_token": keychain.has_token(repo["id"]),
+                        "has_jira_token": jira and keychain.has_jira_token(jira_base(repo["jira_url"]),
+                                                                           repo["jira_email"]),
                         "refreshing": repo["id"] in self.refreshing, "mrs": mrs})
         return out
 

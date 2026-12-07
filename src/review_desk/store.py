@@ -18,6 +18,9 @@ CREATE TABLE IF NOT EXISTS repos (
   instructions TEXT NOT NULL DEFAULT '', -- repo-specific review rules appended to the prompt
   skill TEXT NOT NULL DEFAULT '',        -- default review skill for Claude runs ('' = built-in method only)
   codex_skill TEXT NOT NULL DEFAULT '',  -- default review skill for Codex runs (its own skills, not Claude's)
+  jira_url TEXT NOT NULL DEFAULT '',     -- Jira Cloud site; '' = no ticket check. Token: Keychain jira:<site>:<email>
+  jira_email TEXT NOT NULL DEFAULT '',
+  jira_keys TEXT NOT NULL DEFAULT '',    -- "ABC, DEF": only these projects' keys count as tickets; '' = any
   created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS mrs (
@@ -62,7 +65,7 @@ CREATE TABLE IF NOT EXISTS findings (
 """
 
 REPO_FIELDS = ("name", "project", "provider", "base_url", "path", "git_url", "backend", "instructions", "skill",
-               "codex_skill")
+               "codex_skill", "jira_url", "jira_email", "jira_keys")
 FINDING_EDITABLE = ("severity", "body_en", "selected", "post_mode", "file", "line", "side")
 
 
@@ -73,7 +76,8 @@ class Store:
         self.lock = threading.Lock()
         with self.lock:
             self.db.executescript(SCHEMA)
-            for table, col in (("repos", "skill"), ("repos", "codex_skill"), ("reviews", "skill")):  # older DBs
+            for table, col in (("repos", "skill"), ("repos", "codex_skill"), ("repos", "jira_url"),  # older DBs
+                               ("repos", "jira_email"), ("repos", "jira_keys"), ("reviews", "skill")):
                 if col not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
             # a server restart kills running agent processes

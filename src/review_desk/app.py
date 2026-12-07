@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from . import config, keychain
 from .agents.runner import available_backends
 from .agents.skills import list_codex_skills, list_skills
+from .providers.jira import jira_base
 from .service import Service, ServiceError
 from .store import Store
 
@@ -33,7 +34,11 @@ class RepoIn(BaseModel):
     instructions: str = ""
     skill: str = ""  # default for Claude runs
     codex_skill: str = ""  # default for Codex runs
+    jira_url: str = ""
+    jira_email: str = ""
+    jira_keys: str = ""
     token: str | None = None  # stored in keychain, never in the DB
+    jira_token: str | None = None  # same: Keychain only
 
 
 class ReviewIn(BaseModel):
@@ -114,19 +119,30 @@ def create_app(service: Service | None = None) -> FastAPI:
         """Per agent: Claude can't call a Codex skill and vice versa."""
         return {"claude": list_skills(), "codex": list_codex_skills()}
 
-    @app.post("/api/repos")
-    def add_repo(body: RepoIn, req: Request):
-        data = body.model_dump(exclude={"token"})
-        repo_id = svc(req).store.add_repo(data)
+    def repo_data(body: RepoIn) -> dict:
+        data = body.model_dump(exclude={"token", "jira_token"})
+        for k in ("jira_url", "jira_email", "jira_keys"):  # the Keychain account is built from these
+            data[k] = data[k].strip()
+        return data
+
+    def save_tokens(repo_id: int, body: RepoIn):
         if body.token:
             keychain.set_token(repo_id, body.token)
+        if body.jira_token:
+            if not (body.jira_url and body.jira_email):
+                raise HTTPException(400, "Jira token needs the Jira URL and email")
+            keychain.set_jira_token(jira_base(body.jira_url), body.jira_email.strip(), body.jira_token)
+
+    @app.post("/api/repos")
+    def add_repo(body: RepoIn, req: Request):
+        repo_id = svc(req).store.add_repo(repo_data(body))
+        save_tokens(repo_id, body)
         return {"id": repo_id}
 
     @app.put("/api/repos/{repo_id}")
     def update_repo(repo_id: int, body: RepoIn, req: Request):
-        svc(req).store.update_repo(repo_id, body.model_dump(exclude={"token"}))
-        if body.token:
-            keychain.set_token(repo_id, body.token)
+        svc(req).store.update_repo(repo_id, repo_data(body))
+        save_tokens(repo_id, body)
         return {"ok": True}
 
     @app.delete("/api/repos/{repo_id}")

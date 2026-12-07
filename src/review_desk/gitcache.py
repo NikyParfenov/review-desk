@@ -63,6 +63,10 @@ class GitCache:
     def diff(self, base: str, head: str) -> str:
         return self._git("diff", "--no-color", base, head)
 
+    def commit_subjects(self, base: str, head: str) -> list[str]:
+        """First lines of the MR's commits, oldest first (ticket keys often live there)."""
+        return self._git("log", "--reverse", "--format=%s", f"{base}..{head}").splitlines()
+
     def file_diffs(self, base: str, head: str) -> dict[str, str]:
         """{path: diff body} for base..head, hunk line numbers stripped so pure line shifts compare equal."""
         out, path = {}, None
