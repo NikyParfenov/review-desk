@@ -305,7 +305,9 @@ function openRepoDialog(repo) {
   const f = $("#repoForm");
   f.reset();
   $("#repoDialogTitle").textContent = repo ? `Repository: ${repo.name}` : "New repository";
-  if (repo) for (const k of ["name", "project", "base_url", "path", "git_url", "backend", "instructions"]) f.elements[k].value = repo[k] || "";
+  if (repo) for (const k of ["name", "project", "base_url", "path", "git_url", "backend", "instructions", "jira_url", "jira_email", "jira_keys"]) f.elements[k].value = repo[k] || "";
+  const hasJira = repo && data.repos.find((r) => r.repo.id === repo.id)?.has_jira_token;
+  f.elements.jira_token.placeholder = hasJira ? "saved: leave empty to keep it" : repo?.jira_url ? "not set yet" : "";
   const fillSkills = () => {
     for (const [backend, field] of Object.entries(SKILL_FIELD)) {
       const box = $(`[data-skill-field="${backend}"]`);
@@ -333,6 +335,7 @@ $("#repoForm").onsubmit = (e) => {
   e.preventDefault();
   const body = Object.fromEntries(new FormData(e.target));
   if (!body.token) delete body.token;
+  if (!body.jira_token) delete body.jira_token;
   for (const field of Object.values(SKILL_FIELD)) {
     if (body[field] === "__custom") body[field] = (body[`${field}_custom`] || "").trim();
     delete body[`${field}_custom`];
@@ -388,6 +391,7 @@ async function showReview(id, quiet = false) {
       `<li>${threadRef(threads[p.thread_id], p.thread_id)} — <b>${esc(THREAD[p.status] || p.status)}</b> — ${esc(p.comment ?? p.comment_ru)}</li>`).join("")}</ul>`;
     const arch = res.architecture ?? res.architecture_ru;
     if (arch) html += `<h3>🏗 Architecture</h3><div class="summary">${esc(arch)}</div>`;
+    html += ticketBlocks(res);
     const live = findings.filter((f) => !f.dropped), dropped = findings.filter((f) => f.dropped);
     html += `<h3>Findings (${live.length})</h3>` + (live.map(findingCard).join("") || '<p class="muted">none</p>');
     if (dropped.length) html += `<details><summary>⚪ Dropped after verification (${dropped.length}): tick one to bring it back</summary>${dropped.map(findingCard).join("")}</details>`;
@@ -407,6 +411,25 @@ function methodNote(run) {
   if (!run.skill) return ` · <span title="${tip}">built-in method</span>`;
   const mark = run.skill_used === true ? "✓" : run.skill_used === false ? '<span class="warn">⚠ not invoked</span>' : "";
   return ` · <span title="${tip}">skill <code>${esc(run.skill)}</code> ${mark}</span>`;
+}
+
+// Jira check: per ticket, what the MR does, what it misses and what it adds beyond the ticket
+function ticketBlocks(res) {
+  const lookup = res.ticket_lookup;
+  if (!lookup?.configured) return "";
+  const errors = Object.entries(lookup.errors || {}).map(([k, v]) => `<div class="warn">${esc(v)}</div>`).join("");
+  if (!lookup.fetched?.length) {
+    const why = lookup.found?.length ? `Jira tickets not loaded: ${esc(lookup.found.join(", "))}` : "No Jira ticket found in the branch, title or commits.";
+    return `<h3>🎫 Ticket</h3><p class="muted">${why}</p>${errors}`;
+  }
+  const checks = Object.fromEntries((res.tickets || []).map((t) => [t.key, t]));
+  const list = (title, items, cls) => items?.length ? `<div class="tk-list ${cls}"><b>${title}</b><ul>${items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul></div>` : "";
+  return lookup.fetched.map((t) => {
+    const c = checks[t.key];
+    return `<h3>🎫 Ticket <a href="${esc(t.url)}" target="_blank">${esc(t.key)}</a> <span class="muted">${esc(t.summary)} · ${esc(t.status)}</span></h3>` +
+      (c ? list("✅ Done", c.done, "done") + list("❌ Missing", c.missing, "missing") + list("➕ Beyond the ticket", c.extra, "extra") ||
+        '<p class="muted">The agent reported nothing for this ticket.</p>' : '<p class="muted">The agent did not report on this ticket.</p>');
+  }).join("") + errors;
 }
 
 function threadRef(t, id) {

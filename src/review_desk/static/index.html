@@ -67,6 +67,15 @@
       <span class="hint" data-skill-hint></span>
     </label>
     <label>Token (api + read_repository, or fine-grained) <input name="token" type="password" autocomplete="off" placeholder="leave empty to keep the current one"></label>
+    <fieldset class="jira">
+      <legend>Jira (optional): check the MR against its tickets</legend>
+      <label>Jira URL <input name="jira_url" autocomplete="off" placeholder="https://your-site.atlassian.net"></label>
+      <label>Jira email <input name="jira_email" type="email" autocomplete="off" data-lpignore="true" data-1p-ignore placeholder="you@company.com"></label>
+      <label>Jira API token (id.atlassian.com → Security → API tokens)
+        <input name="jira_token" type="password" autocomplete="new-password" placeholder="leave empty to keep the current one"></label>
+      <label>Project keys <input name="jira_keys" autocomplete="off" placeholder="ABC, DEF (empty = any key that exists in Jira)"></label>
+      <span class="hint">Keys are taken from the branch, MR title and commit messages (up to 3 tickets). Review Desk reads them; the agent only gets the text. The token is stored in Keychain and shared by repos on the same Jira and email.</span>
+    </fieldset>
     <label>Review rules for this repo
       <textarea name="instructions" rows="5" placeholder="Optional. E.g.: ticket ID must be in the MR title; migrations need a rollback; ignore generated files."></textarea>
     </label>

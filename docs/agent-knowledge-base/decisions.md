@@ -120,6 +120,20 @@ GitLab URL, so the next refresh sends the token to the attacker. A plain cross-s
 Consequences: open the UI as `http://127.0.0.1:<port>` or `http://localhost:<port>`. Other names (a LAN IP, a custom
 hosts entry) get 403.
 
+## Tickets are fetched by Review Desk, not the agent
+
+Decision: optional Jira Cloud settings per repo (URL, email, project keys; API token in Keychain as
+`jira:<site>:<email>`). Before the agent runs, `tickets.py` finds up to 3 keys in the branch, title and commit
+subjects, fetches them read-only, and writes `tickets.json`. The agent returns a `tickets` check per ticket.
+
+Reason: the agent must not reach external systems or hold tokens. An Atlassian MCP server for the agent was rejected
+for that reason. Per-repo settings beat a global Jira list while there is one Jira, and the shared Keychain entry
+avoids entering the token twice.
+
+Consequences: Jira Cloud only. Without project keys, look-alikes such as `UTF-8` cost one 404 each and are dropped
+silently. With project keys, a 404 is shown (likely a typo). Ticket blocks for keys the agent was not given are
+dropped.
+
 ## Related
 
 - [Architecture](architecture.md)

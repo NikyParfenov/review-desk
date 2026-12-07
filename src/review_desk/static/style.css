@@ -155,3 +155,8 @@ details.desc .summary { max-height: 320px; overflow: auto; }
 dialog .hint { font-size: 11px; line-height: 1.35; color: var(--muted); }
 dialog form > .hint { margin-bottom: 6px; }
 .warn { color: var(--warn, #b7791f); font-weight: 600; }
+
+fieldset.jira { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 4px; margin: 0 0 10px; }
+fieldset.jira legend { font-size: 13px; color: var(--muted); padding: 0 4px; }
+.tk-list ul { margin: 4px 0 10px; padding-left: 20px; }
+.tk-list.missing b { color: var(--warn, #b7791f); }

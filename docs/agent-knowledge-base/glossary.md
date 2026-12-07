@@ -15,6 +15,8 @@ Terms used in code and UI.
 | ⚠ / ↻ in Status | merge conflicts / needs a rebase, from GitLab `has_conflicts` / `detailed_merge_status` (no extra calls) |
 | Line comments / One message | post mode: findings on their code lines (line-less ones in one comment), or all findings in one MR comment |
 | stale review | MR head moved after the review finished |
+| ticket check | per Jira ticket of the MR: done / missing / beyond the ticket; missing items that need the author are also findings |
+| `ticket_lookup` | what Review Desk did with Jira for a review: keys found, tickets fetched, per-key errors |
 | run dir | `~/.review-desk/runs/<id>`: prompt, cmd, stdout/stderr, context |
 
 ## Related

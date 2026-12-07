@@ -12,6 +12,7 @@ flowchart LR
   API --> SVC[service.py]
   SVC --> GL[providers/gitlab.py] -->|token from Keychain| GitLab[(GitLab API)]
   SVC --> GC[gitcache.py] -->|fetch MR refs| Clone[(~/.review-desk/repos/ID.git)]
+  SVC --> TK[tickets.py] --> JR[providers/jira.py] -->|token from Keychain, read-only| Jira[(Jira Cloud)]
   SVC -->|context files + prompt| RUN[agents/runner.py]
   RUN -->|subprocess, read-only| AG[claude -p / codex exec]
   AG -->|JSON per schema.py| SVC
@@ -28,6 +29,8 @@ flowchart LR
    limit `concurrency`, changeable at runtime from the header).
 3. Recompute state, `no-changes` ends here without an agent. Otherwise: detached worktree at head in
    `~/.review-desk/runs/<id>/code`, context in `.review-desk/` (mr.json, diff.patch, interdiff.patch, replies.json).
+   With Jira set on the repo: ticket keys from source branch, title and commit subjects (`git log base..head`), up to
+   3, fetched by `tickets.py` into `tickets.json`. Any Jira failure is recorded in `ticket_lookup`, never fails the run.
 4. Agent runs, returns JSON; findings stored with `selected = not dropped`. Claude runs in `stream-json`, so the run
    also records what the agent used (`activity.json`, `result.agent_run`): tool counts, invoked skills, loaded plugins,
    and whether the repo's review skill was actually invoked.
@@ -48,6 +51,7 @@ flowchart LR
 | Tools kept | Read/Grep/Glob, `git show/diff/log/blame`, **Agent (subagents)**, **Skill** | shell inside sandbox |
 | MCP | only `claude.mcp_config` (`--strict-mcp-config`) | only `codex.config_overrides` |
 | Settings from the MR code | ignored: `--setting-sources user` (no hooks, plugins, env or skills from the MR's `.claude/`) | not verified yet (Codex project config in the worktree) |
+| Jira | none: Review Desk fetches tickets, the agent reads `tickets.json` (ticket text is data, not instructions) | same |
 | Plugins | all off via `enabledPlugins` in the run's `--settings`, except `claude.review_plugins` and the review skill's plugin | n/a |
 | Method | built-in prompt, or a Claude skill picked per MR (default: repo `skill`): "invoke skill X (Skill tool)" | built-in, or a Codex skill (`~/.codex/skills`, `~/.agents/skills`; default: repo `codex_skill`): "use skill X ($X)"; use not detected |
 
