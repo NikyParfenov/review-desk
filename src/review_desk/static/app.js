@@ -83,7 +83,7 @@ function reviewCell(m) {
   const v = r.result?.verdict;
   const c = r.counts || {};
   const n = (c.critical ?? 0) + (c.important ?? 0) + (c.minor ?? 0);
-  const counts = n ? ` <span class="sev-c">🔴${c.critical ?? 0}</span> <span class="sev-i">🟠${c.important ?? 0}</span> <span class="sev-m">🟡${c.minor ?? 0}</span>` : "";
+  const counts = n ? ` <span class="counts"><span class="sev-c">🔴 ${c.critical ?? 0}</span><span class="sev-i">🟠 ${c.important ?? 0}</span><span class="sev-m">🟡 ${c.minor ?? 0}</span></span>` : "";
   const stale = r.stale ? ' <span class="stale" title="New commits were pushed after this review">outdated</span>' : "";
   return `<span class="badge ${VERDICT_CLS[v] || ""}">${esc(VERDICT[v] || v || "done")}</span>${counts}${stale}
     <button class="small" data-open="${r.id}">${n ? `Comments (${n})` : "Open"}</button>`;
