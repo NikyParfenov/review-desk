@@ -195,7 +195,7 @@ function row(repo, m) {
     <td>${approvedCell(repo, m)}</td>
     <td>${reviewCell(m)}</td>
     <td class="actions">${merged ? "" : `<div class="act">${running ? `<button class="small" data-cancel="${m.review.id}">Stop</button>` :
-        `${backendSelect(repo, m)}${skillSelect(repo, m)}<button class="small" data-review="${repo.id}:${m.iid}" ${canReview && data.backends.length ? "" : "disabled"}>Review</button>`}</div>`}
+        `${backendSelect(repo, m)}${skillSelect(repo, m)}<button class="small primary" data-review="${repo.id}:${m.iid}" ${canReview && data.backends.length ? "" : "disabled"}>Review</button>`}</div>`}
     </td></tr>`;
 }
 

@@ -26,6 +26,8 @@ button { font: inherit; padding: 5px 11px; border: 1px solid var(--line); border
 button:hover { border-color: var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
 button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.primary:not(:disabled):hover { filter: brightness(1.1); }
+button.primary:disabled { background: var(--panel); color: inherit; border-color: var(--line); }
 button.danger { color: var(--red); }
 button.small { padding: 2px 8px; font-size: 12px; }
 select, input, textarea { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line);
