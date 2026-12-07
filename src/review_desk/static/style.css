@@ -120,11 +120,13 @@ h2.project .muted { font-size: 12px; font-weight: 400; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* same column grid in every repo card */
-table.mrs { table-layout: fixed; min-width: 1300px; }
-select.skill { max-width: 130px; margin: 0 4px; }
+table.mrs { table-layout: fixed; min-width: 1360px; }
+td.actions .act { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+td.actions select, td.actions button { flex: none; }
+td.actions select.skill { flex: 0 1 150px; min-width: 0; text-overflow: ellipsis; }
 table.mrs td:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 col.c-author { width: 120px; } col.c-date { width: 100px; } col.c-status { width: 125px; }
-col.c-appr { width: 150px; } col.c-review { width: 330px; } col.c-actions { width: 290px; }
+col.c-appr { width: 150px; } col.c-review { width: 330px; } col.c-actions { width: 305px; }
 
 /* repo head is always one line: long names are cut, badges and buttons keep their place */
 .repo-head { flex-wrap: nowrap; white-space: nowrap; min-height: 46px; }

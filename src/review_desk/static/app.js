@@ -191,10 +191,8 @@ function row(repo, m) {
     <td><span class="badge b-${m.mode}"${err}>${mergeMark(m)}${MODE[m.mode] || m.mode}</span></td>
     <td>${approvedCell(repo, m)}</td>
     <td>${reviewCell(m)}</td>
-    <td class="actions">${merged ? "" : `
-      ${running ? `<button class="small" data-cancel="${m.review.id}">Stop</button>` :
-        `${backendSelect(repo, m)}${skillSelect(repo, m)}
-         <button class="small" data-review="${repo.id}:${m.iid}" ${canReview && data.backends.length ? "" : "disabled"}>Review</button>`}`}
+    <td class="actions">${merged ? "" : `<div class="act">${running ? `<button class="small" data-cancel="${m.review.id}">Stop</button>` :
+        `${backendSelect(repo, m)}${skillSelect(repo, m)}<button class="small" data-review="${repo.id}:${m.iid}" ${canReview && data.backends.length ? "" : "disabled"}>Review</button>`}</div>`}
     </td></tr>`;
 }
 
