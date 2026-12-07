@@ -7,7 +7,8 @@ import keyring
 from . import keychain
 from .providers.jira import Jira, JiraError, jira_base
 
-KEY = re.compile(r"\b([A-Za-z][A-Za-z0-9]+-\d+)\b")
+# not \b: "_" is a word character, and branches like feature/ABC-12_export are common
+KEY = re.compile(r"(?<![A-Za-z0-9])([A-Za-z][A-Za-z0-9]+-\d+)(?!\d)")
 MAX_TICKETS = 3
 
 
@@ -48,8 +49,12 @@ async def lookup_tickets(repo: dict, texts: list[str], transport: httpx.AsyncBas
     if not token:
         info["errors"]["jira"] = "no Jira token"
         return [], info
-    jira = Jira(base, email, token, transport=transport)
     tickets = []
+    try:
+        jira = Jira(base, email, token, transport=transport)
+    except Exception as e:  # never raises, see the docstring
+        info["errors"]["jira"] = f"{type(e).__name__}: {e}"
+        return [], info
     try:
         for key in keys:
             try:
@@ -58,6 +63,9 @@ async def lookup_tickets(repo: dict, texts: list[str], transport: httpx.AsyncBas
                 if e.status == 404 and not projects:
                     continue  # a look-alike such as UTF-8: no project filter, so not every match is a ticket
                 info["errors"][key] = str(e)
+                continue
+            except Exception as e:  # last resort: a bug here must not cost the review
+                info["errors"][key] = f"{key}: {type(e).__name__}: {e}"
                 continue
             tickets.append(t)
             info["fetched"].append({k: t[k] for k in ("key", "url", "summary", "status")})

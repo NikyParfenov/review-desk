@@ -244,9 +244,10 @@ class Service:
                 diff = git.diff(state["base_sha"], state["head_sha"])
                 await git.add_worktree(state["head_sha"], workdir)
                 texts = [state["source_branch"], state["title"]]
-                if repo.get("jira_url"):
+                check = repo.get("jira_url") and state["mode"] != "replies"  # replies: no code review, no check
+                if check:
                     texts += git.commit_subjects(state["base_sha"], state["head_sha"])
-                tickets, lookup = await lookup_tickets(repo, texts, transport=self.transport)
+                tickets, lookup = await lookup_tickets(repo if check else {}, texts, transport=self.transport)
                 extra = write_context(workdir, state, diff, idiff, tickets)
                 prompt = build_prompt(repo, state, extra, backend, has_tickets=bool(tickets))
                 out = await run_agent(backend, prompt, workdir, run_dir, self.settings, repo["skill"])

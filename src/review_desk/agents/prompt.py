@@ -91,7 +91,9 @@ For each ticket put one entry in tickets: done = what the ticket asks that the M
 missing = what it asks that the MR does not do, extra = MR changes the ticket does not ask for. Short items, in English.
 Each missing item that needs a change from the author also becomes a finding (file/line null if it is not tied to a
 line), severity by impact. If a ticket is clearly unrelated to this MR, say so in its missing list and stop there.
-"""
+{follow_up}"""
+FOLLOW_UP_TICKETS = ("This is a follow-up: judge the whole MR against the ticket, but add a finding only for a missing "
+                     "item my earlier threads have not already raised.\n")
 
 HOW = {"claude": "invoke the `{skill}` skill (Skill tool)", "codex": "use the `{skill}` skill (${skill})"}
 
@@ -106,6 +108,8 @@ def build_prompt(repo: dict, state: dict, extra_files: list[str], backend: str =
         extra_files="\n".join(extra_files),
         mode_task=MODE_TASKS[state["mode"]].format(ctx=CONTEXT_DIR),
         repo_rules=f"\n## Repository rules\n{rules}\n" if rules else "",
-        tickets=TICKETS.format(ctx=CONTEXT_DIR) if has_tickets else "",
+        # replies mode is not a code review: no ticket check there
+        tickets=TICKETS.format(ctx=CONTEXT_DIR, follow_up=FOLLOW_UP_TICKETS if state["mode"] == "follow-up" else "")
+        if has_tickets and state["mode"] != "replies" else "",
         method=METHOD.format(how=HOW.get(backend, HOW["claude"]).format(skill=skill)) if skill else "",
     )

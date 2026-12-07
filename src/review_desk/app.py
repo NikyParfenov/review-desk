@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from . import config, keychain
 from .agents.runner import available_backends
 from .agents.skills import list_codex_skills, list_skills
-from .providers.jira import jira_base
+from .providers.jira import normalize_jira_url
 from .service import Service, ServiceError
 from .store import Store
 
@@ -120,29 +120,36 @@ def create_app(service: Service | None = None) -> FastAPI:
         return {"claude": list_skills(), "codex": list_codex_skills()}
 
     def repo_data(body: RepoIn) -> dict:
+        """Validated row data. Runs before anything is written, so a 400 leaves no half-saved repo or token."""
         data = body.model_dump(exclude={"token", "jira_token"})
         for k in ("jira_url", "jira_email", "jira_keys"):  # the Keychain account is built from these
             data[k] = data[k].strip()
+        try:
+            data["jira_url"] = normalize_jira_url(data["jira_url"])
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        if body.jira_token and not (data["jira_url"] and data["jira_email"]):
+            raise HTTPException(400, "Jira token needs the Jira URL and email")
         return data
 
-    def save_tokens(repo_id: int, body: RepoIn):
+    def save_tokens(repo_id: int, body: RepoIn, data: dict):
         if body.token:
             keychain.set_token(repo_id, body.token)
         if body.jira_token:
-            if not (body.jira_url and body.jira_email):
-                raise HTTPException(400, "Jira token needs the Jira URL and email")
-            keychain.set_jira_token(jira_base(body.jira_url), body.jira_email.strip(), body.jira_token)
+            keychain.set_jira_token(data["jira_url"], data["jira_email"], body.jira_token)
 
     @app.post("/api/repos")
     def add_repo(body: RepoIn, req: Request):
-        repo_id = svc(req).store.add_repo(repo_data(body))
-        save_tokens(repo_id, body)
+        data = repo_data(body)
+        repo_id = svc(req).store.add_repo(data)
+        save_tokens(repo_id, body, data)
         return {"id": repo_id}
 
     @app.put("/api/repos/{repo_id}")
     def update_repo(repo_id: int, body: RepoIn, req: Request):
-        svc(req).store.update_repo(repo_id, repo_data(body))
-        save_tokens(repo_id, body)
+        data = repo_data(body)
+        svc(req).store.update_repo(repo_id, data)
+        save_tokens(repo_id, body, data)
         return {"ok": True}
 
     @app.delete("/api/repos/{repo_id}")

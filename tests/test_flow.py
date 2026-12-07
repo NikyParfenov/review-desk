@@ -624,7 +624,7 @@ async def test_jira_settings_saved_and_token_in_keychain(env, fake_keyring):
         assert r.status_code == 200
         after = (await c.get("/api/overview")).json()["repos"][0]
     saved = env["store"].repo(env["repo_id"])
-    assert {k: saved[k] for k in jira} == jira
+    assert {k: saved[k] for k in jira} == {**jira, "jira_url": "https://x.atlassian.net"}  # stored as the site root
     assert keychain.get_jira_token("https://x.atlassian.net", "me@x.io") == "jira-secret"
     assert ("review-desk", f"{config.HOME.resolve()}:jira:https://x.atlassian.net:me@x.io") in fake_keyring
     assert after["has_jira_token"] is True and "jira-secret" not in json.dumps(after)
@@ -731,3 +731,49 @@ def test_normalize_tickets():
     assert normalize_tickets(raw, ["ABC-1"]) == [{"key": "ABC-1", "done": ["a"], "missing": [], "extra": ["<b>e</b>"]}]
     assert [t["key"] for t in normalize({"tickets": raw})["tickets"]] == ["ABC-1", "ZZZ-1"]
     assert normalize({})["tickets"] == []
+
+
+# ---------- final review fixes ----------
+
+async def test_unexpected_jira_response_does_not_fail_review(env, monkeypatch):
+    """C1 at service level: a login page instead of JSON."""
+    with_jira(env, monkeypatch)
+    env["mr"]["title"] = "ABC-1 Fix f"
+    env["jira"]["ABC-1"] = httpx.Response(200, text="<html>SSO login</html>")
+    review, seen = await run_review(env, monkeypatch)
+    assert review["status"] == "done" and "ABC-1" in review["result"]["ticket_lookup"]["errors"]
+
+
+async def _client(env):
+    from review_desk.app import create_app
+    app = create_app(env["svc"])
+    app.state.svc = env["svc"]
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8765")
+
+
+async def test_bad_jira_settings_are_rejected_before_anything_is_saved(env, fake_keyring):
+    """I1 + I2: validate first, so a failed save leaves no half-created repo or token behind."""
+    new = {"name": "y", "base_url": "https://gl", "path": "grp/y", "token": "gl-token"}
+    async with await _client(env) as c:
+        r = await c.post("/api/repos", json={**new, "jira_url": "https://x.atlassian.net", "jira_token": "t"})
+        assert r.status_code == 400  # token without email
+        r = await c.post("/api/repos", json={**new, "jira_url": "http://x.atlassian.net", "jira_email": "me@x.io"})
+        assert r.status_code == 400  # credentials must not go over plain http
+        assert [x["name"] for x in env["store"].repos()] == ["x"]
+        assert not fake_keyring
+        r = await c.post("/api/repos", json={**new, "jira_url": "x.atlassian.net/jira", "jira_email": " me@x.io ",
+                                             "jira_token": "t"})
+        assert r.status_code == 200
+    saved = [x for x in env["store"].repos() if x["name"] == "y"][0]
+    assert (saved["jira_url"], saved["jira_email"]) == ("https://x.atlassian.net", "me@x.io")
+    assert keychain.get_jira_token("https://x.atlassian.net", "me@x.io") == "t"
+
+
+async def test_replies_mode_has_no_ticket_check_and_follow_up_does_not_repeat(env, monkeypatch):
+    """I5: replies mode must not add findings; a follow-up must not re-raise what my threads already say."""
+    from review_desk.agents.prompt import build_prompt
+    state = {"iid": 1, "title": "t", "author": "a", "head_sha": "h", "base_sha": "b"}
+    replies = build_prompt({"path": "g/x", "instructions": ""}, {**state, "mode": "replies"}, [], has_tickets=True)
+    follow = build_prompt({"path": "g/x", "instructions": ""}, {**state, "mode": "follow-up"}, [], has_tickets=True)
+    assert "Ticket check" not in replies
+    assert "Ticket check" in follow and "already" in follow.split("## Ticket check")[1]

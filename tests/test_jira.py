@@ -100,3 +100,59 @@ async def test_issue_network_error():
     with pytest.raises(JiraError) as e:
         await jira.issue("ABC-1")
     assert e.value.status is None and "timed out" in str(e.value)
+
+
+# ---------- final review fixes ----------
+
+@pytest.mark.parametrize("response", [
+    httpx.Response(301, headers={"location": "https://x.atlassian.net/rest/api/3/issue/ABC-1"}),
+    httpx.Response(200, text="<html>Log in</html>"),
+    httpx.Response(200, json=[1, 2]),
+])
+async def test_odd_responses_are_jira_errors(response):
+    """C1: redirects, login pages and odd JSON are reported per key, they must not escape as other exceptions."""
+    jira = Jira(BASE, "me@x.io", "tok", transport=httpx.MockTransport(lambda req: response))
+    with pytest.raises(JiraError):
+        await jira.issue("ABC-1")
+
+
+async def test_parent_without_key_and_odd_adf_do_not_crash():
+    odd = _issue(parent={"fields": {"summary": "no key"}},
+                 description={"type": "doc", "content": ["junk", {"type": "paragraph", "content": [_t("ok"), 5]}]})
+    jira = Jira(BASE, "me@x.io", "tok", transport=httpx.MockTransport(lambda req: httpx.Response(200, json=odd)))
+    t = await jira.issue("ABC-1")
+    assert t["description"] == "ok" and t["parent"] == "no key"
+
+
+def test_find_keys_next_to_underscores():
+    """I3: underscore branch names are common."""
+    assert find_keys(["feature/ABC-123_export", "bugfix_ABC-9_login"], ["ABC"]) == ["ABC-123", "ABC-9"]
+    assert find_keys(["ABC-12345x"], ["ABC"]) == ["ABC-12345"]
+
+
+def test_adf_task_lists_tables_and_cards():
+    """I4: acceptance criteria are often checkbox lists; tables and cards must keep their text."""
+    cell = lambda text: {"type": "tableCell", "content": [{"type": "paragraph", "content": [_t(text)]}]}
+    doc = {"type": "doc", "content": [
+        {"type": "taskList", "content": [
+            {"type": "taskItem", "attrs": {"state": "TODO"}, "content": [_t("export CSV")]},
+            {"type": "taskItem", "attrs": {"state": "DONE"}, "content": [_t("auth check")]}]},
+        {"type": "decisionList", "content": [{"type": "decisionItem", "content": [_t("use UTC")]}]},
+        {"type": "table", "content": [
+            {"type": "tableRow", "content": [cell("Field"), cell("Type")]},
+            {"type": "tableRow", "content": [cell("id"), cell("uuid")]}]},
+        {"type": "blockCard", "attrs": {"url": "https://docs.example/spec"}},
+    ]}
+    assert adf_to_text(doc).splitlines() == ["- [ ] export CSV", "- [x] auth check", "- use UTC",
+                                             "Field | Type", "id | uuid", "https://docs.example/spec"]
+
+
+def test_jira_base_normalizes_and_rejects():
+    """I1: the stored URL is the Keychain account name, so it must be one canonical https site."""
+    from review_desk.providers.jira import normalize_jira_url
+    assert normalize_jira_url("x.atlassian.net") == BASE
+    assert normalize_jira_url(" https://X.Atlassian.net/jira/ ") == BASE
+    assert normalize_jira_url("") == ""
+    for bad in ("http://x.atlassian.net", "ftp://x", "https://"):
+        with pytest.raises(ValueError):
+            normalize_jira_url(bad)
