@@ -40,7 +40,7 @@ code { font: 12px ui-monospace, Menlo, monospace; }
 .repo-head .proj { font-size: 12px; color: var(--muted); }
 .repo-head b { font-size: 15px; }
 table { width: 100%; border-collapse: collapse; }
-th, td { text-align: left; padding: 7px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
 th { font-size: 12px; font-weight: 500; color: var(--muted); }
 tr:last-child td { border-bottom: 0; }
 tr.draft td { opacity: .55; }
@@ -126,7 +126,7 @@ td.actions select, td.actions button { flex: none; }
 td.actions select.skill { flex: 0 1 150px; min-width: 0; text-overflow: ellipsis; }
 table.mrs td:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 col.c-author { width: 120px; } col.c-date { width: 100px; } col.c-status { width: 125px; }
-col.c-appr { width: 150px; } col.c-review { width: 330px; } col.c-actions { width: 305px; }
+col.c-appr { width: 135px; } col.c-review { width: 315px; } col.c-actions { width: 300px; }
 
 /* repo head is always one line: long names are cut, badges and buttons keep their place */
 .repo-head { flex-wrap: nowrap; white-space: nowrap; min-height: 46px; }
