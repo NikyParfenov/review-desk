@@ -27,6 +27,23 @@ PREV_THREAD = _obj({
 
 THREAD_STATUSES = PREV_THREAD["properties"]["status"]["enum"]
 
+_items = {"type": "array", "items": {"type": "string"}}
+TICKET = _obj({
+    "key": {"type": "string", "description": "ticket key from tickets.json"},
+    "done": {**_items, "description": "what the ticket asks that the MR does"},
+    "missing": {**_items, "description": "what the ticket asks that the MR does not do"},
+    "extra": {**_items, "description": "changes in the MR the ticket does not ask for"},
+})
+
+
+def normalize_tickets(raw, keys: list[str] | None = None) -> list[dict]:
+    """Ticket check blocks: string items only, and with `keys` only tickets the agent was given."""
+    strs = lambda v: [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+    return [{"key": t["key"], "done": strs(t.get("done")), "missing": strs(t.get("missing")),
+             "extra": strs(t.get("extra"))}
+            for t in raw if isinstance(t, dict) and isinstance(t.get("key"), str)
+            and (keys is None or t["key"] in keys)] if isinstance(raw, list) else []
+
 
 def normalize(out: dict) -> dict:
     """Coerce agent output to the schema. The CLIs enforce it, but the text fallback does not, and the output is
@@ -51,6 +68,7 @@ def normalize(out: dict) -> dict:
                              for t in out.get("previous_threads") or [] if isinstance(t, dict)
                              and isinstance(t.get("thread_id"), str) and t.get("status") in THREAD_STATUSES],
         "findings": [finding(f) for f in out.get("findings") or [] if isinstance(f, dict)],
+        "tickets": normalize_tickets(out.get("tickets")),
     }
 
 
@@ -60,4 +78,5 @@ REVIEW_SCHEMA = _obj({
     "architecture": {"type": "string", "description": "architecture section; 'Not needed: local fix.' for local fixes"},
     "previous_threads": {"type": "array", "items": PREV_THREAD},
     "findings": {"type": "array", "items": FINDING},
+    "tickets": {"type": "array", "items": TICKET, "description": "one per ticket in tickets.json; [] if none"},
 })

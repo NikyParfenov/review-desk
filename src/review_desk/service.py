@@ -10,7 +10,9 @@ from datetime import datetime, timedelta, timezone
 from . import config, keychain
 from .agents.prompt import build_prompt, write_context
 from .agents.runner import AgentError, available_backends, pick_backend, run_agent
+from .agents.schema import normalize_tickets
 from .providers.jira import jira_base
+from .tickets import lookup_tickets
 from .agents.schema import SEVERITIES
 from .gitcache import GitCache
 from .providers.gitlab import GitLab
@@ -241,10 +243,17 @@ class Service:
 
                 diff = git.diff(state["base_sha"], state["head_sha"])
                 await git.add_worktree(state["head_sha"], workdir)
-                extra = write_context(workdir, state, diff, idiff)
-                prompt = build_prompt(repo, state, extra, backend)
+                texts = [state["source_branch"], state["title"]]
+                if repo.get("jira_url"):
+                    texts += git.commit_subjects(state["base_sha"], state["head_sha"])
+                tickets, lookup = await lookup_tickets(repo, texts, transport=self.transport)
+                extra = write_context(workdir, state, diff, idiff, tickets)
+                prompt = build_prompt(repo, state, extra, backend, has_tickets=bool(tickets))
                 out = await run_agent(backend, prompt, workdir, run_dir, self.settings, repo["skill"])
 
+            # only blocks for tickets the agent was given (also when a fake or older runner skipped normalize)
+            out["tickets"] = normalize_tickets(out.get("tickets"), [t["key"] for t in tickets])
+            out["ticket_lookup"] = lookup
             findings = out.get("findings") or []
             if state["mode"] != "replies":
                 out["verdict"] = computed_verdict(findings)
