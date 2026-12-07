@@ -42,8 +42,7 @@ from the author also becomes a finding. For a local fix write "Not needed: local
 
 METHOD = """
 ## Review method
-Before reviewing, invoke the `{skill}` skill (Skill tool) and follow its review method: what to look at, how to
-judge it. This prompt still wins where they differ: no network, no GitLab/GitHub, nothing is posted, the context files
+Before reviewing, {how} and follow its review method: what to look at, how to judge it. This prompt still wins where they differ: no network, no GitLab/GitHub, nothing is posted, the context files
 above replace any fetching the skill describes, and the result goes out only in the output format below.
 """
 
@@ -79,7 +78,10 @@ def write_context(dest: Path, state: dict, diff: str, interdiff: dict[str, str])
     return files
 
 
-def build_prompt(repo: dict, state: dict, extra_files: list[str]) -> str:
+HOW = {"claude": "invoke the `{skill}` skill (Skill tool)", "codex": "use the `{skill}` skill (${skill})"}
+
+
+def build_prompt(repo: dict, state: dict, extra_files: list[str], backend: str = "claude") -> str:
     rules = repo.get("instructions", "").strip()
     skill = (repo.get("skill") or "").strip()
     return BASE.format(
@@ -88,5 +90,5 @@ def build_prompt(repo: dict, state: dict, extra_files: list[str]) -> str:
         extra_files="\n".join(extra_files),
         mode_task=MODE_TASKS[state["mode"]].format(ctx=CONTEXT_DIR),
         repo_rules=f"\n## Repository rules\n{rules}\n" if rules else "",
-        method=METHOD.format(skill=skill) if skill else "",
+        method=METHOD.format(how=HOW.get(backend, HOW["claude"]).format(skill=skill)) if skill else "",
     )

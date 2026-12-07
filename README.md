@@ -25,7 +25,7 @@ Prerequisites: at least one of `claude` (logged in) or `codex` (`codex login`). 
 | Git URL | empty = https with the token; or your ssh URL |
 | Token | separate personal access token: `api` (comments, approve) + `read_repository` (https clone). Stored in macOS Keychain |
 | Review rules | repo-specific instructions appended to the prompt (ticket format, out-of-scope repos) |
-| Default review method | Built-in, or a skill from your plugins / `~/.claude/skills` (list with descriptions; "Other…" for any name). Each MR row has its own method select, defaulting to this |
+| Review method (per agent) | Built-in, or a skill, set separately for Claude (its plugins, `~/.claude/skills`) and Codex (`~/.codex/skills`, `~/.agents/skills`). Lists show descriptions; "Other…" takes any name. Each MR row has its own method select that follows the row's agent |
 
 ## Settings
 

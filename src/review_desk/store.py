@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS repos (
   git_url TEXT NOT NULL DEFAULT '',      -- clone URL; empty = https URL built from base_url+path
   backend TEXT NOT NULL DEFAULT '',      -- claude | codex | '' (settings default)
   instructions TEXT NOT NULL DEFAULT '', -- repo-specific review rules appended to the prompt
-  skill TEXT NOT NULL DEFAULT '',        -- review skill to follow ('' = built-in method only)
+  skill TEXT NOT NULL DEFAULT '',        -- default review skill for Claude runs ('' = built-in method only)
+  codex_skill TEXT NOT NULL DEFAULT '',  -- default review skill for Codex runs (its own skills, not Claude's)
   created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS mrs (
@@ -60,7 +61,8 @@ CREATE TABLE IF NOT EXISTS findings (
 );
 """
 
-REPO_FIELDS = ("name", "project", "provider", "base_url", "path", "git_url", "backend", "instructions", "skill")
+REPO_FIELDS = ("name", "project", "provider", "base_url", "path", "git_url", "backend", "instructions", "skill",
+               "codex_skill")
 FINDING_EDITABLE = ("severity", "body_en", "selected", "post_mode", "file", "line", "side")
 
 
@@ -71,9 +73,9 @@ class Store:
         self.lock = threading.Lock()
         with self.lock:
             self.db.executescript(SCHEMA)
-            for table in ("repos", "reviews"):  # databases created before review skills
-                if "skill" not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
-                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN skill TEXT NOT NULL DEFAULT ''")
+            for table, col in (("repos", "skill"), ("repos", "codex_skill"), ("reviews", "skill")):  # older DBs
+                if col not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
+                    self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
             # a server restart kills running agent processes
             self.db.execute(
                 "UPDATE reviews SET status='failed', error='interrupted by restart' WHERE status IN ('queued','running')")

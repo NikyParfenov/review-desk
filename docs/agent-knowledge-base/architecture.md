@@ -49,7 +49,7 @@ flowchart LR
 | MCP | only `claude.mcp_config` (`--strict-mcp-config`) | only `codex.config_overrides` |
 | Settings from the MR code | ignored: `--setting-sources user` (no hooks, plugins, env or skills from the MR's `.claude/`) | not verified yet (Codex project config in the worktree) |
 | Plugins | all off via `enabledPlugins` in the run's `--settings`, except `claude.review_plugins` and the review skill's plugin | n/a |
-| Method | built-in prompt, or a skill picked per MR (default from the repo): "invoke skill X, our rules and output win" | same text, use not detected |
+| Method | built-in prompt, or a Claude skill picked per MR (default: repo `skill`): "invoke skill X (Skill tool)" | built-in, or a Codex skill (`~/.codex/skills`, `~/.agents/skills`; default: repo `codex_skill`): "use skill X ($X)"; use not detected |
 
 Verified by a live run: Write, `curl`, `glab` denied; `git show`, Read allowed.
 

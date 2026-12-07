@@ -8,8 +8,9 @@ const SEV = { critical: ["🔴", "Critical", "sev-c"], important: ["🟠", "Impo
 const THREAD = { fixed: "fixed", answered: "answered", not_addressed: "not addressed", disputed: "disputed" };
 
 let data = { repos: [] };
-let skills = []; // [{name, group, description}] from /api/skills
-const choice = new Map(); // "repo:iid" -> {backend, skill} picked in a row; survives re-renders
+let skills = { claude: [], codex: [] }; // per agent: [{name, group, description}] from /api/skills
+const choice = new Map(); // "repo:iid" -> {backend, skill: {claude, codex}} picked in a row; survives re-renders
+const SKILL_FIELD = { claude: "skill", codex: "codex_skill" }; // repo column with that agent's default
 let openReview = null; // review id shown in the side panel
 let pollTimer = null;
 
@@ -34,22 +35,24 @@ async function guard(fn) {
 
 // ---------- list ----------
 async function loadSkills() {
-  skills = (await api("GET", "/api/skills").catch(() => ({ skills: [] }))).skills;
+  const r = await api("GET", "/api/skills").catch(() => ({}));
+  skills = { claude: r.claude || [], codex: r.codex || [] };
 }
 
-// <option>s for a review method: Built-in, then review-related skills, then the rest by plugin
-function skillOptions(selected) {
+// <option>s for a review method of one agent: Built-in, then review-related skills, then the rest by group
+function skillOptions(selected, backend) {
+  const list = skills[backend] || [];
   const opt = (s, label) => `<option value="${esc(s.name)}" title="${esc(s.description || s.name)}" ${s.name === selected ? "selected" : ""}>${esc(label)}</option>`;
   const short = (n) => n.split(":").pop();
   // "review" in the name, or a description about reviewing code (not e.g. "review access policy")
   const isReview = (s) => /review/i.test(s.name.split(":").pop()) || /code.?review|review(ing)? (a |the |your )?(code|changes|diff|pull|merge|PR|MR)/i.test(s.description);
   let html = `<option value="" ${selected ? "" : "selected"}>Built-in</option>`;
-  const rev = skills.filter(isReview);
+  const rev = list.filter(isReview);
   if (rev.length) html += `<optgroup label="Review skills">${rev.map((s) => opt(s, s.name)).join("")}</optgroup>`;
   const groups = {};
-  for (const s of skills.filter((s) => !isReview(s))) (groups[s.group] ||= []).push(s);
+  for (const s of list.filter((s) => !isReview(s))) (groups[s.group] ||= []).push(s);
   for (const [g, list] of Object.entries(groups)) html += `<optgroup label="${esc(g)}">${list.map((s) => opt(s, short(s.name))).join("")}</optgroup>`;
-  if (selected && !skills.some((s) => s.name === selected)) html += `<option value="${esc(selected)}" selected>${esc(selected)}</option>`;
+  if (selected && !list.some((s) => s.name === selected)) html += `<option value="${esc(selected)}" selected>${esc(selected)}</option>`;
   return html;
 }
 
@@ -197,27 +200,45 @@ function row(repo, m) {
 }
 
 const BACKEND_NAME = { claude: "Claude", codex: "Codex" };
+// agent a row will run: picked in the row, else the repo default, else the first installed
+function rowBackend(repo, iid) {
+  const avail = data.backends || [];
+  const picked = choice.get(`${repo.id}:${iid}`)?.backend;
+  return avail.includes(picked) ? picked : avail.includes(repo.backend) ? repo.backend : avail[0];
+}
+
 function backendSelect(repo, m) {
   const avail = data.backends || [];
   if (avail.length === 0) return '<span class="badge b-error" title="Install the claude or codex CLI">no agent</span>';
   if (avail.length === 1) return `<span class="muted">${BACKEND_NAME[avail[0]]}</span>`;
-  const picked = choice.get(`${repo.id}:${m.iid}`)?.backend;
-  const def = avail.includes(picked) ? picked : avail.includes(repo.backend) ? repo.backend : avail[0];
+  const def = rowBackend(repo, m.iid);
   return `<select class="small" data-backend="${repo.id}:${m.iid}">${avail.map((b) =>
     `<option value="${b}" ${b === def ? "selected" : ""}>${BACKEND_NAME[b]}</option>`).join("")}</select>`;
 }
 
+// the method list belongs to the row's agent: switching Claude/Codex swaps it
 function skillSelect(repo, m) {
-  const key = `${repo.id}:${m.iid}`;
-  const sel = choice.get(key)?.skill ?? (repo.skill || "");
-  return `<select class="small skill" data-skill="${key}" title="Review method: Built-in or a skill (default from the repo settings)">${skillOptions(sel)}</select>`;
+  const key = `${repo.id}:${m.iid}`, backend = rowBackend(repo, m.iid);
+  if (!backend) return "";
+  const sel = choice.get(key)?.skill?.[backend] ?? (repo[SKILL_FIELD[backend]] || "");
+  return `<select class="small skill" data-skill="${key}" title="Review method for ${BACKEND_NAME[backend]}: Built-in or one of its skills (default from the repo settings)">${skillOptions(sel, backend)}</select>`;
 }
 
 document.addEventListener("change", (e) => {
   const s = e.target.closest("[data-backend],[data-skill]");
   if (!s) return;
   const key = s.dataset.backend || s.dataset.skill;
-  choice.set(key, { ...choice.get(key), [s.dataset.backend ? "backend" : "skill"]: s.value });
+  const [repoId, iid] = key.split(":");
+  const repo = data.repos.find((r) => r.repo.id == repoId)?.repo;
+  if (!repo) return;
+  const cur = choice.get(key) || {};
+  if (s.dataset.backend) {
+    choice.set(key, { ...cur, backend: s.value });
+    const old = $(`[data-skill="${key}"]`);
+    if (old) old.outerHTML = skillSelect(repo, { iid }); // this agent's skills and its own default
+  } else {
+    choice.set(key, { ...cur, skill: { ...cur.skill, [rowBackend(repo, iid)]: s.value } });
+  }
 });
 
 document.addEventListener("click", (e) => {
@@ -286,30 +307,36 @@ function openRepoDialog(repo) {
   $("#repoDialogTitle").textContent = repo ? `Repository: ${repo.name}` : "New repository";
   if (repo) for (const k of ["name", "project", "base_url", "path", "git_url", "backend", "instructions"]) f.elements[k].value = repo[k] || "";
   const fillSkills = () => {
-    $("#repoSkill").innerHTML = skillOptions(repo?.skill || "") + '<option value="__custom">Other (type a name)…</option>';
-    syncSkillField();
+    for (const [backend, field] of Object.entries(SKILL_FIELD)) {
+      const box = $(`[data-skill-field="${backend}"]`);
+      box.classList.toggle("hidden", !(data.backends || []).includes(backend)); // agent not installed
+      $("[data-skill-select]", box).innerHTML = skillOptions(repo?.[field] || "", backend) + '<option value="__custom">Other (type a name)…</option>';
+      syncSkillField(box);
+    }
   };
   fillSkills();
   loadSkills().then(fillSkills); // pick up skills installed since the page loaded
   $("#deleteRepo").classList.toggle("hidden", !repo);
   $("#repoDialog").showModal();
 }
-function syncSkillField() {
-  const sel = $("#repoSkill"), custom = sel.value === "__custom";
-  $("#repoSkillCustom").classList.toggle("hidden", !custom);
-  const s = skills.find((x) => x.name === sel.value);
-  $("#repoSkillHint").textContent = custom ? "Any skill name the agent can call, e.g. a built-in Claude Code one." :
-    s ? (s.description || s.name) : "Built-in: Review Desk's own method. A skill: the agent follows that skill's method; rules, safety and output format stay Review Desk's. Skills that fetch or post to GitHub/GitLab themselves won't work: the agent has no network.";
+function syncSkillField(box) {
+  const backend = box.dataset.skillField, sel = $("[data-skill-select]", box), custom = sel.value === "__custom";
+  $("[data-skill-custom]", box).classList.toggle("hidden", !custom);
+  const s = (skills[backend] || []).find((x) => x.name === sel.value);
+  $("[data-skill-hint]", box).textContent = custom ? `Any skill name ${BACKEND_NAME[backend]} can call.` :
+    s ? (s.description || s.name) : sel.value ? "Typed by hand: not among the installed skills." : "Review Desk's own method.";
 }
-$("#repoSkill").onchange = syncSkillField;
+for (const box of document.querySelectorAll("[data-skill-field]")) $("[data-skill-select]", box).onchange = () => syncSkillField(box);
 $("#addRepo").onclick = () => openRepoDialog(null);
 $("#cancelRepo").onclick = () => $("#repoDialog").close();
 $("#repoForm").onsubmit = (e) => {
   e.preventDefault();
   const body = Object.fromEntries(new FormData(e.target));
   if (!body.token) delete body.token;
-  if (body.skill === "__custom") body.skill = (body.skill_custom || "").trim();
-  delete body.skill_custom;
+  for (const field of Object.values(SKILL_FIELD)) {
+    if (body[field] === "__custom") body[field] = (body[`${field}_custom`] || "").trim();
+    delete body[`${field}_custom`];
+  }
   guard(async () => {
     if (editingRepo) await api("PUT", `/api/repos/${editingRepo.id}`, body);
     else {

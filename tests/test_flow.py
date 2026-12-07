@@ -523,6 +523,36 @@ async def test_review_uses_repo_skill_unless_the_row_picks_another(env, monkeypa
         assert store.review(rid)["skill"] == ("my-review" if pick is None else pick)
     assert seen == [("my-review", True), ("", False), ("other:skill", True)]
 
+    # Codex has its own skills, so its own default and its own wording ($skill)
+    store.update_repo(env["repo_id"], {"codex_skill": "review-agent"})
+    rid = svc.start_review(env["repo_id"], iid, "codex", None)
+    await svc.tasks[rid]
+    assert store.review(rid)["skill"] == "review-agent"
+    assert seen[-1] == ("review-agent", True)
+
+
+def test_codex_skills_are_listed_from_codex_and_shared_folders(tmp_path):
+    from review_desk.agents.skills import list_codex_skills
+    codex, agents, elsewhere = tmp_path / "codex", tmp_path / "agents", tmp_path / "elsewhere"
+    for md, text in ((codex / "skills/.system/review-agent/SKILL.md", "---\nname: review-agent\ndescription: Review\n---"),
+                     (elsewhere / "brainstorming/SKILL.md", "---\nname: brainstorming\n---"),
+                     (elsewhere / "brainstorming/refs/SKILL.md", "---\nname: nested-resource\n---")):
+        md.parent.mkdir(parents=True, exist_ok=True)
+        md.write_text(text)
+    (agents / "skills").mkdir(parents=True)
+    (agents / "skills" / "superpowers").symlink_to(elsewhere)  # like ~/.agents/skills/superpowers -> ~/.codex/...
+    found = list_codex_skills(codex, agents)
+    assert [(s["name"], s["group"]) for s in found] == [("review-agent", "Codex system"), ("brainstorming", "~/.agents")]
+    assert found[0]["description"] == "Review"
+
+
+def test_prompt_wording_follows_the_agent():
+    from review_desk.agents.prompt import build_prompt
+    state = {"iid": 1, "title": "t", "author": "a", "head_sha": "h", "base_sha": "b", "mode": "full"}
+    repo = {"path": "g/x", "instructions": "", "skill": "review-agent"}
+    assert "use the `review-agent` skill ($review-agent)" in build_prompt(repo, state, [], "codex")
+    assert "invoke the `review-agent` skill (Skill tool)" in build_prompt(repo, state, [], "claude")
+
 
 async def test_api_refuses_other_hosts_and_cross_site_writes(env):
     """DNS rebinding (foreign Host) and CSRF (foreign Origin on a write) must not reach the API."""

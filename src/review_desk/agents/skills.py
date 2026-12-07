@@ -6,9 +6,12 @@ listed in settings `claude.review_plugins`, or if they hold the review skill cho
 The override goes into the run's --settings file as `enabledPlugins`; the user's own Claude Code is not touched.
 """
 import json
+import os
 from pathlib import Path
 
 CLAUDE_HOME = Path.home() / ".claude"
+CODEX_HOME = Path.home() / ".codex"
+AGENTS_HOME = Path.home() / ".agents"  # skills shared by agents that read ~/.agents/skills (Codex does)
 
 
 def _read_json(path: Path) -> dict:
@@ -35,20 +38,55 @@ def plugin_name(pid: str) -> str:
     return pid.split("@", 1)[0]
 
 
-def description(md: Path) -> str:
-    """`description:` from a skill's front matter (first --- block); '' if none."""
+def front_matter(md: Path) -> dict[str, str]:
+    """Top-level `key: value` lines of a skill's front matter (first --- block)."""
     try:
         lines = md.read_text(errors="replace").splitlines()
     except OSError:
-        return ""
+        return {}
     if not lines or lines[0].strip() != "---":
-        return ""
+        return {}
+    out = {}
     for line in lines[1:]:
         if line.strip() == "---":
             break
-        if line.startswith("description:"):
-            return line.split(":", 1)[1].strip().strip("\"'")
-    return ""
+        if ":" in line and not line[0].isspace():
+            key, value = line.split(":", 1)
+            out[key.strip()] = value.strip().strip("\"'")
+    return out
+
+
+def description(md: Path) -> str:
+    return front_matter(md).get("description", "")
+
+
+def _skill_files(root: Path, depth: int = 4) -> list[Path]:
+    """SKILL.md files under root, following symlinked folders (e.g. ~/.agents/skills/superpowers -> elsewhere)."""
+    found = []
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=True):
+        if len(Path(dirpath).relative_to(root).parts) >= depth:
+            dirnames.clear()
+        if "SKILL.md" in filenames:
+            found.append(Path(dirpath) / "SKILL.md")
+            dirnames.clear()  # a skill's own subfolders hold its resources, not more skills
+    return sorted(found)
+
+
+def list_codex_skills(codex_home: Path | None = None, agents_home: Path | None = None) -> list[dict]:
+    """Codex skills, named as Codex knows them (front matter `name`, else the folder name)."""
+    codex_home, agents_home = codex_home or CODEX_HOME, agents_home or AGENTS_HOME
+    out, seen = [], set()
+    for root, group in ((codex_home / "skills", "Codex"), (agents_home / "skills", "~/.agents")):
+        for md in _skill_files(root):
+            fm = front_matter(md)
+            name = fm.get("name") or md.parent.name
+            if name in seen:
+                continue
+            seen.add(name)
+            system = ".system" in md.relative_to(root).parts
+            out.append({"name": name, "group": f"{group} system" if system else group,
+                        "description": fm.get("description", "")})
+    return out
 
 
 def list_skills(home: Path | None = None) -> list[dict]:

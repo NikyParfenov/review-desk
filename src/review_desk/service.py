@@ -190,7 +190,7 @@ class Service:
 
     # reviews
     def start_review(self, repo_id: int, iid: int, backend: str | None = None, skill: str | None = None) -> int:
-        """skill: None = the repo's default, "" = built-in method, else a skill name."""
+        """skill: None = the repo's default for that agent, "" = built-in method, else a skill name."""
         repo = self.repo(repo_id)
         state = self.store.mr(repo_id, iid) or {}
         if state.get("mode") == "merged":
@@ -201,7 +201,8 @@ class Service:
                 repo["backend"] if repo["backend"] in available_backends(self.settings) else None, self.settings)
         except AgentError as e:
             raise ServiceError(str(e))
-        skill = (repo.get("skill") or "") if skill is None else skill
+        if skill is None:  # each agent has its own skills, so its own default
+            skill = repo.get("codex_skill" if backend == "codex" else "skill") or ""
         skill = skill.strip()
         review_id = self.store.add_review(repo_id, iid, state.get("head_sha", ""), state.get("mode", "full"), backend,
                                           skill)
@@ -240,7 +241,7 @@ class Service:
                 diff = git.diff(state["base_sha"], state["head_sha"])
                 await git.add_worktree(state["head_sha"], workdir)
                 extra = write_context(workdir, state, diff, idiff)
-                prompt = build_prompt(repo, state, extra)
+                prompt = build_prompt(repo, state, extra, backend)
                 out = await run_agent(backend, prompt, workdir, run_dir, self.settings, repo["skill"])
 
             findings = out.get("findings") or []

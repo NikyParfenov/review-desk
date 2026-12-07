@@ -89,6 +89,9 @@ prompt is the whole method; with a skill the prompt tells the agent to invoke it
 Reason: the agent used to see every installed plugin and their hooks (e.g. superpowers' SessionStart hook), so a review
 depended on what was installed for other work, and nobody could say which skill was used.
 
+Claude and Codex have different skills, so the repo keeps one default per agent (`skill`, `codex_skill`), and an MR
+row's method list follows the row's agent.
+
 Consequences: verified on Claude Code 2.1.191 that `--settings` `enabledPlugins: false` removes the plugin, its skills
 and its hooks for that run only. Built-in Claude Code skills stay. Skills that fetch or post to GitHub/GitLab
 themselves fail (no network). Codex gets the same text, but its skill use is not detected.

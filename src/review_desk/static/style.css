@@ -152,5 +152,6 @@ details.desc .summary { max-height: 320px; overflow: auto; }
 
 #themeToggle { width: 34px; padding: 5px 0; text-align: center; }
 
-dialog label .hint { font-size: 11px; line-height: 1.35; }
+dialog .hint { font-size: 11px; line-height: 1.35; color: var(--muted); }
+dialog form > .hint { margin-bottom: 6px; }
 .warn { color: var(--warn, #b7791f); font-weight: 600; }

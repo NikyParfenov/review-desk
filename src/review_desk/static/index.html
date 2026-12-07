@@ -55,10 +55,16 @@
     <label>Default agent
       <select name="backend"><option value="">from settings</option><option value="claude">Claude Code</option><option value="codex">Codex</option></select>
     </label>
-    <label>Default review method (can be changed per MR in the list)
-      <select name="skill" id="repoSkill"></select>
-      <input name="skill_custom" id="repoSkillCustom" class="hidden" autocomplete="off" data-lpignore="true" data-1p-ignore placeholder="skill name, e.g. security-review">
-      <span class="hint" id="repoSkillHint">Built-in: Review Desk's own method. A skill: the agent follows that skill's method; rules, safety and output format stay Review Desk's. Skills that fetch or post to GitHub/GitLab themselves won't work: the agent has no network.</span>
+    <div class="hint">Default review method per agent; each MR row can change it. Built-in is Review Desk's own method. With a skill, the agent follows that skill's method, while rules, safety and the output format stay Review Desk's. Claude and Codex have different skills. Skills that fetch or post to GitHub/GitLab themselves won't work: the agent has no network.</div>
+    <label data-skill-field="claude">Claude: review method
+      <select name="skill" data-skill-select></select>
+      <input name="skill_custom" class="hidden" data-skill-custom autocomplete="off" data-lpignore="true" data-1p-ignore placeholder="skill name, e.g. security-review">
+      <span class="hint" data-skill-hint></span>
+    </label>
+    <label data-skill-field="codex">Codex: review method
+      <select name="codex_skill" data-skill-select></select>
+      <input name="codex_skill_custom" class="hidden" data-skill-custom autocomplete="off" data-lpignore="true" data-1p-ignore placeholder="skill name, e.g. review-agent">
+      <span class="hint" data-skill-hint></span>
     </label>
     <label>Token (api + read_repository, or fine-grained) <input name="token" type="password" autocomplete="off" placeholder="leave empty to keep the current one"></label>
     <label>Review rules for this repo

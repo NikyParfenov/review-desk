@@ -10,7 +10,7 @@ from pydantic import BaseModel
 
 from . import config, keychain
 from .agents.runner import available_backends
-from .agents.skills import list_skills
+from .agents.skills import list_codex_skills, list_skills
 from .service import Service, ServiceError
 from .store import Store
 
@@ -31,7 +31,8 @@ class RepoIn(BaseModel):
     git_url: str = ""
     backend: str = ""
     instructions: str = ""
-    skill: str = ""
+    skill: str = ""  # default for Claude runs
+    codex_skill: str = ""  # default for Codex runs
     token: str | None = None  # stored in keychain, never in the DB
 
 
@@ -110,7 +111,8 @@ def create_app(service: Service | None = None) -> FastAPI:
 
     @app.get("/api/skills")
     def skills():
-        return {"skills": list_skills()}
+        """Per agent: Claude can't call a Codex skill and vice versa."""
+        return {"claude": list_skills(), "codex": list_codex_skills()}
 
     @app.post("/api/repos")
     def add_repo(body: RepoIn, req: Request):
