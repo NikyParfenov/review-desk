@@ -1,0 +1,23 @@
+# Glossary
+
+## Purpose
+
+Terms used in code and UI.
+
+| Term | Meaning |
+|---|---|
+| mode `full` | I never commented: review `base..head` |
+| mode `follow-up` | author changed the MR diff since my last comment: review the interdiff + my threads |
+| mode `replies` | code unchanged, others replied in my threads: assess replies only |
+| mode `no-changes` | nothing new; no agent. Verdict waiting_for_author if my threads are open |
+| interdiff | diff of MR diffs (my-comment version vs now), so rebases add nothing |
+| finding | one candidate issue from the agent; `dropped` = rejected by verification, kept for transparency |
+| ⚠ / ↻ in Status | merge conflicts / needs a rebase, from GitLab `has_conflicts` / `detailed_merge_status` (no extra calls) |
+| Line comments / One message | post mode: findings on their code lines (line-less ones in one comment), or all findings in one MR comment |
+| stale review | MR head moved after the review finished |
+| run dir | `~/.review-desk/runs/<id>`: prompt, cmd, stdout/stderr, context |
+
+## Related
+
+- [Project](project.md)
+- [Architecture](architecture.md)

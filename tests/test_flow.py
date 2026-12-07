@@ -1,0 +1,542 @@
+"""End-to-end flow against a fake GitLab API and a real local git 'origin'. No network, no real agent."""
+import asyncio
+import json
+import subprocess
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+
+from review_desk import config, keychain
+from review_desk import service as service_mod
+from review_desk.agents import runner
+from review_desk.service import Service, general_note
+from review_desk.store import Store
+
+ME = "nikita"
+
+
+def sh(cwd, *args):
+    return subprocess.run(args, cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    home = tmp_path / "home"
+    for name, val in [("HOME", home), ("REPOS_DIR", home / "repos"), ("RUNS_DIR", home / "runs"),
+                      ("CONFIG_PATH", home / "config.json"), ("DB_PATH", home / "db.sqlite3")]:
+        monkeypatch.setattr(config, name, val)
+    config.ensure_dirs()
+    monkeypatch.setattr(keychain, "get_token", lambda repo_id: "secret-token")
+
+    # origin repo: main + MR head (first version), then the author pushes a second version
+    origin = tmp_path / "origin.git"
+    work = tmp_path / "work"
+    sh(tmp_path, "git", "init", "-q", "--bare", "-b", "main", str(origin))
+    sh(tmp_path, "git", "init", "-q", "-b", "main", str(work))
+    sh(work, "git", "config", "user.email", "t@t")
+    sh(work, "git", "config", "user.name", "t")
+    (work / "app.py").write_text("def f():\n    return 1\n")
+    sh(work, "git", "add", ".")
+    sh(work, "git", "commit", "-qm", "base")
+    base = sh(work, "git", "rev-parse", "HEAD")
+    sh(work, "git", "push", "-q", str(origin), "main")
+    (work / "app.py").write_text("def f():\n    return 2\n")
+    sh(work, "git", "commit", "-qam", "v1")
+    head1 = sh(work, "git", "rev-parse", "HEAD")
+    (work / "app.py").write_text("def f():\n    return 3\n")
+    sh(work, "git", "commit", "-qam", "v2")
+    head2 = sh(work, "git", "rev-parse", "HEAD")
+    sh(work, "git", "push", "-q", str(origin), f"{head1}:refs/heads/old", f"{head2}:refs/merge-requests/7/head")
+
+    posted, requested = [], []
+    now = datetime.now(timezone.utc)
+    iso = lambda d: (now - timedelta(days=d)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    merged = [  # GitLab filters by updated_after; !4 was touched recently but merged long ago
+        {"iid": 5, "title": "Old fix", "web_url": "https://gl/x/-/merge_requests/5", "draft": False, "created_at": "2026-11-20T00:00:00Z",
+         "author": {"username": "bob"}, "merged_at": iso(1), "updated_at": iso(1), "state": "merged"},
+        {"iid": 4, "title": "Ancient", "web_url": "https://gl/x/-/merge_requests/4", "draft": False,
+         "author": {"username": "bob"}, "merged_at": iso(30), "updated_at": iso(2), "state": "merged"},
+    ]
+    versions = [
+        {"id": 2, "created_at": "2026-12-03T00:00:00Z", "base_commit_sha": base, "start_commit_sha": base, "head_commit_sha": head2},
+        {"id": 1, "created_at": "2026-12-01T00:00:00Z", "base_commit_sha": base, "start_commit_sha": base, "head_commit_sha": head1},
+    ]
+    mr = {"iid": 7, "title": "Fix f", "web_url": "https://gl/x/-/merge_requests/7", "draft": False, "created_at": "2026-11-30T00:00:00Z",
+          "author": {"username": "alice"}, "source_branch": "feat", "target_branch": "main", "sha": head2,
+          "diff_refs": {"base_sha": base}, "changes_count": "1", "has_conflicts": True, "detailed_merge_status": "conflict", "description": "TICKET-1", "reviewers": [{"username": ME}]}
+    discussions = [{"id": "d1", "notes": [
+        {"id": 1, "system": False, "author": {"username": ME}, "created_at": "2026-12-02T00:00:00Z", "body": "why 2?",
+         "resolvable": True, "resolved": False, "position": {"new_path": "app.py", "new_line": 2}}]}]
+
+    def handler(req: httpx.Request):
+        p = req.url.path.split("/api/v4/")[1]
+        requested.append((req.method, p))
+        if req.method == "GET":
+            if p == "user":
+                return httpx.Response(200, json={"username": ME})
+            if p.endswith("/merge_requests"):
+                assert req.url.params["reviewer_username"] == ME
+                if req.url.params["state"] == "merged":
+                    assert req.url.params["updated_after"]  # only the window, never the whole history
+                    return httpx.Response(200, json=merged)
+                return httpx.Response(200, json=[mr, {**mr, "iid": 8, "draft": True, "title": "WIP"}])
+            if p.endswith("/merge_requests/7"):
+                return httpx.Response(200, json=mr)
+            if p.endswith("/versions"):
+                return httpx.Response(200, json=versions)
+            if p.endswith("/discussions"):
+                return httpx.Response(200, json=discussions)
+            if p.endswith("/merge_requests/5/approvals"):
+                return httpx.Response(200, json={"approved_by": [{"user": {"username": ME}}]})
+            if p.endswith("/approvals"):
+                return httpx.Response(200, json={"approved_by": []})
+        if req.method == "POST":
+            body = json.loads(req.content or b"{}")
+            posted.append((p, body))
+            if p.endswith("/discussions"):
+                return httpx.Response(201, json={"notes": [{"id": 101}]})
+            if p.endswith("/notes"):
+                return httpx.Response(201, json={"id": 102})
+            if p.endswith("/approve"):
+                return httpx.Response(201, json={})
+        return httpx.Response(404, json={"message": p})
+
+    store = Store(config.DB_PATH)
+    svc = Service(store, transport=httpx.MockTransport(handler))
+    repo_id = store.add_repo({"name": "x", "base_url": "https://gl", "path": "grp/x", "git_url": str(origin),
+                              "backend": "claude"})
+    return {"svc": svc, "store": store, "repo_id": repo_id, "posted": posted, "discussions": discussions, "requested": requested, "head2": head2, "head1": head1}
+
+
+async def test_refresh_detects_follow_up(env):
+    states = await env["svc"].refresh_repo(env["repo_id"])
+    by_iid = {s["iid"]: s for s in states}
+    assert by_iid[8]["mode"] == "draft"
+    s = by_iid[7]
+    assert s["mode"] == "follow-up"
+    assert s["author_changed_files_since_me"] == ["app.py"]
+    assert s["my_open_threads"] == ["d1"]
+    assert s["created_at"] == "2026-11-30T00:00:00Z"
+    assert s["has_conflicts"] and s["merge_status"] == "conflict"
+    assert by_iid[8]["has_conflicts"]  # drafts carry it too, from the list response
+
+
+async def test_review_publish_and_approve(env, monkeypatch):
+    svc, store, posted = env["svc"], env["store"], env["posted"]
+    await svc.refresh_repo(env["repo_id"])
+    seen = {}
+
+    async def fake_agent(backend, prompt, workdir, run_dir, settings, skill=""):
+        seen["prompt"] = prompt
+        seen["files"] = sorted(p.name for p in (workdir / ".review-desk").iterdir())
+        seen["code"] = (workdir / "app.py").read_text()
+        return {"verdict": "approve", "summary": "Looks fine overall.", "architecture": "",
+                "previous_threads": [{"thread_id": "d1", "status": "fixed", "comment": "app.py:2"}],
+                "findings": [
+                    {"severity": "important", "file": "app.py", "line": 2, "side": "new", "title": "magic",
+                     "body": "Magic number. → Name it.", "dropped": False, "drop_reason": ""},
+                    {"severity": "minor", "file": None, "line": None, "side": "new", "title": "tests",
+                     "body": "Add a test. → test_f.", "dropped": False, "drop_reason": ""},
+                    {"severity": "critical", "file": "app.py", "line": 1, "side": "new", "title": "nope",
+                     "body": "x", "dropped": True, "drop_reason": "not confirmed"},
+                ]}
+
+    monkeypatch.setattr(service_mod, "run_agent", fake_agent)
+    rid = svc.start_review(env["repo_id"], 7)
+    await asyncio.wait_for(svc.tasks[rid], 30)
+
+    review = store.review(rid)
+    assert review["status"] == "done", review["error"]
+    assert review["result"]["verdict"] == "approve_with_comments"  # computed from live findings, dropped ignored
+    assert "interdiff.patch" in seen["files"] and "mr.json" in seen["files"]
+    assert "return 3" in seen["code"]
+    assert "follow-up" in seen["prompt"]
+    assert not (config.RUNS_DIR / str(rid) / "code").exists()  # worktree cleaned up
+
+    fs = store.findings(rid)
+    assert [f["selected"] for f in fs] == [0, 1, 1]  # dropped critical sorts first and starts unselected
+    inline = next(f for f in fs if f["line"] == 2)
+    assert inline["post_mode"] == "inline"
+
+    preview = svc.preview(rid, "single")
+    assert preview["inline"] == [] and "`app.py:2`" in preview["general"]  # one message: lines only as text
+
+    report = await svc.publish(rid, "inline")
+    assert report["general"].endswith("#note_102")
+    disc = next(b for p, b in posted if p.endswith("/discussions"))
+    assert disc["position"]["head_sha"] == env["head2"] and disc["position"]["new_line"] == 2
+    assert disc["body"].startswith("🟠 **Important**")
+    note = next(b for p, b in posted if p.endswith("/notes"))["body"]
+    assert "Add a test" in note and "Magic" not in note and "Verdict" not in note  # only findings without a line
+
+    # already-posted findings are not posted twice
+    posted.clear()
+    await svc.publish(rid, "single")
+    assert posted == []
+
+    await svc.approve(env["repo_id"], 7)
+    assert posted[-1][0].endswith("/approve") and posted[-1][1] == {"sha": env["head2"]}
+    assert store.mr(env["repo_id"], 7)["approved_by_me"]
+    assert store.mr(env["repo_id"], 7)["approved_by"] == [ME]
+
+
+def test_general_note_groups_by_severity():
+    note = general_note([{"severity": "minor", "file": "a.py", "line": 3, "body_en": "nit"},
+                         {"severity": "critical", "file": None, "line": None, "body_en": "boom"}])
+    assert note.index("Critical") < note.index("Minor")
+    assert "- `a.py:3` — nit" in note and "- boom" in note
+
+
+def test_parse_claude_variants():
+    def stream(**result):  # stream-json: one event per line, the result last
+        return "\n".join([json.dumps({"type": "system", "subtype": "init"}), json.dumps({"type": "result", **result})])
+    assert runner.parse_claude(stream(structured_output={"a": 1}))["a"] == 1
+    assert runner.parse_claude(stream(result="here:\n```json\n{\"a\": 2}\n```"))["a"] == 2
+    with pytest.raises(runner.AgentError):
+        runner.parse_claude(stream(is_error=True, result="limit"))
+    with pytest.raises(runner.AgentError):
+        runner.parse_claude("not json")
+
+
+def test_agent_env_strips_tokens(monkeypatch):
+    monkeypatch.setenv("GITLAB_TOKEN", "x")
+    monkeypatch.setenv("GLAB_CONFIG_DIR", "x")
+    monkeypatch.setenv("MY_API_TOKEN", "x")
+    env = runner.agent_env()
+    assert not {"GITLAB_TOKEN", "GLAB_CONFIG_DIR", "MY_API_TOKEN"} & set(env)
+    assert "PATH" in env
+
+
+def test_claude_cmd_is_locked_down(tmp_path):
+    cmd = runner.claude_cmd(config.DEFAULTS, tmp_path)
+    assert cmd[cmd.index("--permission-mode") + 1] == "dontAsk"
+    assert "--strict-mcp-config" in cmd and "--mcp-config" not in cmd
+    assert cmd[cmd.index("--setting-sources") + 1] == "user"  # the MR's .claude/settings.json is never loaded
+    allowed = cmd[cmd.index("--allowedTools") + 1]
+    assert "Agent" in allowed and "Skill" in allowed and "Bash(glab" not in allowed
+    settings = json.loads((tmp_path / "claude-settings.json").read_text())
+    assert settings["sandbox"]["enabled"] and settings["sandbox"]["network"]["allowedDomains"] == []
+
+
+def test_pick_backend_falls_back_to_installed(monkeypatch):
+    s = json.loads(json.dumps(config.DEFAULTS))
+    monkeypatch.setattr(runner.shutil, "which", lambda b: "/bin/x" if b == "codex" else None)
+    assert runner.available_backends(s) == ["codex"]
+    assert runner.pick_backend(None, s) == "codex"  # default is claude, but it is missing
+    with pytest.raises(runner.AgentError):
+        runner.pick_backend("claude", s)  # explicit choice of a missing CLI is an error
+    monkeypatch.setattr(runner.shutil, "which", lambda b: None)
+    with pytest.raises(runner.AgentError):
+        runner.pick_backend(None, s)
+
+
+async def test_review_endpoint_starts_task_on_running_loop(env, monkeypatch):
+    """Regression: a sync endpoint ran in a worker thread, so start_review's create_task had no event loop."""
+    from review_desk.app import create_app
+
+    async def fake_agent(backend, prompt, workdir, run_dir, settings, skill=""):
+        return {"verdict": "approve", "summary": "", "architecture": "", "previous_threads": [], "findings": []}
+
+    monkeypatch.setattr(service_mod, "run_agent", fake_agent)
+    monkeypatch.setattr(runner.shutil, "which", lambda b: "/bin/x")
+    svc = env["svc"]
+    await svc.refresh_repo(env["repo_id"])
+    app = create_app(svc)
+    app.state.svc = svc  # ASGITransport skips lifespan
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8765") as client:
+        r = await client.post(f"/api/repos/{env['repo_id']}/mrs/7/review", json={})
+        assert r.status_code == 200, r.text
+        rid = r.json()["review_id"]
+        await asyncio.wait_for(svc.tasks[rid], 30)
+        assert (await client.post(f"/api/reviews/{rid}/cancel")).status_code == 200
+    assert env["store"].review(rid)["status"] == "done"
+
+
+async def test_refresh_lists_recently_merged_with_light_calls(env):
+    states = await env["svc"].refresh_repo(env["repo_id"])
+    by_iid = {s["iid"]: s for s in states}
+    assert 4 not in by_iid  # merged outside the window
+    m = by_iid[5]
+    assert m["mode"] == "merged" and m["merged_at"] and m["author"] == "bob"
+    assert m["created_at"] == "2026-11-20T00:00:00Z"
+    assert m["approved_by_me"] is True and m["approved_by"] == [ME]
+    calls = [p for _, p in env["requested"] if "merge_requests/5" in p]
+    assert calls and all(p.endswith("/approvals") for p in calls)  # approvals only: no git, versions or discussions
+    assert {s["iid"] for s in env["store"].mrs(env["repo_id"])} == {5, 7, 8}
+
+
+async def test_merged_window_can_be_disabled(env):
+    env["svc"].settings["merged_days"] = 0
+    states = await env["svc"].refresh_repo(env["repo_id"])
+    assert {s["iid"] for s in states} == {7, 8}
+
+
+async def test_review_of_merged_mr_is_refused(env):
+    await env["svc"].refresh_repo(env["repo_id"])
+    with pytest.raises(service_mod.ServiceError, match="merged"):
+        env["svc"].start_review(env["repo_id"], 5)
+
+
+async def test_concurrency_limit_can_change_while_running(env):
+    svc = env["svc"]
+    svc.settings["concurrency"] = 1
+    inside, release = [], asyncio.Event()
+
+    async def job(i):
+        async with svc.slot():
+            inside.append(i)
+            await release.wait()
+
+    tasks = [asyncio.create_task(job(i)) for i in range(3)]
+    await asyncio.sleep(0.05)
+    assert len(inside) == 1
+    await svc.update_settings({"concurrency": 3})  # raising the limit lets queued runs start now
+    await asyncio.sleep(0.05)
+    assert len(inside) == 3
+    release.set()
+    await asyncio.gather(*tasks)
+    assert json.loads(config.CONFIG_PATH.read_text())["concurrency"] == 3  # persisted
+
+
+async def test_settings_are_validated(env):
+    with pytest.raises(service_mod.ServiceError):
+        await env["svc"].update_settings({"concurrency": 0})
+    with pytest.raises(service_mod.ServiceError):
+        await env["svc"].update_settings({"merged_days": 30})
+    await env["svc"].update_settings({"merged_days": 3})
+    assert env["svc"].settings["merged_days"] == 3
+
+
+def test_token_cache_reads_keychain_once_and_follows_updates(monkeypatch):
+    import keyring as kr
+    kc = keychain  # the env fixture is not used here: real module, fake keyring backend
+    monkeypatch.setattr(kc, "_cache", {})
+    store, reads = {}, []
+    monkeypatch.setattr(kr, "get_password", lambda s, a: reads.append(a) or store.get((s, a)))
+    monkeypatch.setattr(kr, "set_password", lambda s, a, p: store.__setitem__((s, a), p))
+    monkeypatch.setattr(kr, "delete_password", lambda s, a: store.pop((s, a)))
+    kc.set_token(42, "old")
+    kc.set_token(42, "new")
+    assert kc.get_token(42) == "new" and kc.has_token(42)
+    assert reads == []  # served from the cache
+    kc.delete_token(42)
+    assert kc.get_token(42) is None and not kc.has_token(42)
+
+    def broken(s, a):
+        raise kr.errors.KeyringLocked("locked")
+    monkeypatch.setattr(kr, "get_password", broken)
+    assert kc.has_token(43)  # a failed read is not shown as "no token"
+
+
+async def test_ui_is_never_served_stale(env):
+    from review_desk.app import create_app
+    app = create_app(env["svc"])
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8765") as client:
+        for path in ("/", "/static/app.js"):
+            assert (await client.get(path)).headers["cache-control"] == "no-cache"
+
+
+
+async def test_draft_can_be_approved_and_merged_cannot(env):
+    svc, store = env["svc"], env["store"]
+    await svc.refresh_repo(env["repo_id"])
+    draft = store.mr(env["repo_id"], 8)
+    assert draft["mode"] == "draft" and draft["approved_by"] == [] and not draft["approved_by_me"]
+    await svc.approve(env["repo_id"], 8)
+    assert env["posted"][-1] == ("projects/grp/x/merge_requests/8/approve", {})  # no head sha known for drafts
+    assert store.mr(env["repo_id"], 8)["approved_by_me"]
+    with pytest.raises(service_mod.ServiceError, match="merged"):
+        await svc.approve(env["repo_id"], 5)
+
+
+async def test_single_message_mode_posts_everything_in_one_comment(env):
+    svc, store, posted = env["svc"], env["store"], env["posted"]
+    rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
+    store.set_review(rid, status="done", result=json.dumps({"verdict": "approve"}))
+    store.add_findings(rid, [
+        {"severity": "important", "file": "app.py", "line": 2, "side": "new", "title": "t", "body": "Line one.", "dropped": False},
+        {"severity": "minor", "file": None, "line": None, "side": "new", "title": "t", "body": "Whole MR.", "dropped": False}])
+    with pytest.raises(service_mod.ServiceError, match="mode"):
+        svc.preview(rid, "both")
+    report = await svc.publish(rid, "single")
+    assert report["inline"] == [] and report["general"]
+    assert [p for p, _ in posted] == ["projects/grp/x/merge_requests/7/notes"]  # no line comments, no versions call
+    body = posted[0][1]["body"]
+    assert "- `app.py:2` — Line one." in body and "- Whole MR." in body
+    assert all(f["posted_url"] for f in store.findings(rid))
+
+
+async def test_deleted_comment_is_detected_and_can_be_posted_again(env):
+    svc, store, posted = env["svc"], env["store"], env["posted"]
+    rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
+    store.set_review(rid, status="done", result=json.dumps({"verdict": "approve"}))
+    store.add_findings(rid, [{"severity": "minor", "file": None, "line": None, "side": "new", "title": "t",
+                              "body": "Whole MR.", "dropped": False}])
+    await svc.publish(rid, "single")  # fake GitLab returns note 102, which its discussions don't contain
+    fid = store.findings(rid)[0]["id"]
+    assert store.finding(fid)["posted_url"].endswith("#note_102")
+    posted.clear()
+    await svc.publish(rid, "single")
+    assert posted == []  # posted ones are skipped...
+    assert await svc.sync_posted(rid) == 1  # ...until GitLab no longer has the comment
+    f = store.finding(fid)
+    assert f["posted_url"] is None and "deleted" in f["post_error"]
+    await svc.publish(rid, "single")
+    assert len(posted) == 1
+
+
+async def test_existing_comment_stays_posted(env):
+    svc, store = env["svc"], env["store"]
+    rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
+    store.add_findings(rid, [{"severity": "minor", "file": None, "line": None, "side": "new", "title": "t",
+                              "body": "x", "dropped": False}])
+    fid = store.findings(rid)[0]["id"]
+    store.update_finding(fid, {"posted_url": "https://gl/grp/x/-/merge_requests/7#note_55"})
+    env["discussions"][0]["notes"][0]["id"] = 55
+    assert await svc.sync_posted(rid) == 0
+    assert store.finding(fid)["posted_url"]
+
+
+async def test_review_detail_has_mr_description(env):
+    await env["svc"].refresh_repo(env["repo_id"])
+    rid = env["store"].add_review(env["repo_id"], 7, env["head2"], "full", "claude")
+    assert env["svc"].review_detail(rid)["mr"]["description"] == "TICKET-1"
+    row = next(m for m in env["svc"].overview()[0]["mrs"] if m["iid"] == 7)
+    assert row["description_preview"] == "TICKET-1" and "description" not in row
+
+
+def test_keychain_accounts_are_separate_per_data_folder(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "HOME", config.DEFAULT_HOME)
+    assert keychain._account(1) == "repo:1"
+    monkeypatch.setattr(config, "HOME", tmp_path / "demo")
+    assert keychain._account(1) != "repo:1" and str(tmp_path / "demo") in keychain._account(1)
+
+
+# ---------- review method: plugins and skills ----------
+
+@pytest.fixture
+def claude_home(tmp_path, monkeypatch):
+    """A fake ~/.claude with two plugins enabled by the user and one personal skill."""
+    from review_desk.agents import skills
+    home = tmp_path / "claude-home"
+    plugins = {}
+    for name, kind in (("superpowers", "skills/brainstorming/SKILL.md"), ("code-review", "commands/code-review.md")):
+        d = home / "plugins" / "cache" / name
+        (d / kind).parent.mkdir(parents=True)
+        (d / kind).write_text("---\nname: x\ndescription: Does x\n---\n" if "skills/" in kind else "no front matter")
+        plugins[f"{name}@official"] = [{"installPath": str(d)}]
+    (home / "plugins" / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": plugins}))
+    (home / "settings.json").write_text(json.dumps({"enabledPlugins": {"superpowers@official": True,
+                                                                       "code-review@official": True}}))
+    (home / "skills" / "my-review").mkdir(parents=True)
+    (home / "skills" / "my-review" / "SKILL.md").write_text("x")
+    monkeypatch.setattr(skills, "CLAUDE_HOME", home)
+    return home
+
+
+def test_review_runs_get_no_user_plugins_by_default(claude_home, tmp_path):
+    runner.claude_cmd(config.DEFAULTS, tmp_path)
+    on = json.loads((tmp_path / "claude-settings.json").read_text())["enabledPlugins"]
+    assert on == {"code-review@official": False, "superpowers@official": False}
+
+
+def test_skill_plugin_and_allowlist_stay_enabled(claude_home, tmp_path):
+    settings = json.loads(json.dumps(config.DEFAULTS))
+    settings["claude"]["review_plugins"] = ["superpowers"]
+    runner.claude_cmd(settings, tmp_path, skill="code-review:code-review")
+    on = json.loads((tmp_path / "claude-settings.json").read_text())["enabledPlugins"]
+    assert on == {"code-review@official": True, "superpowers@official": True}
+
+
+def test_skills_are_listed_from_plugins_and_personal_folder(claude_home):
+    from review_desk.agents.skills import list_skills
+    found = list_skills()
+    assert [(s["name"], s["group"]) for s in found] == [
+        ("code-review:code-review", "code-review"), ("superpowers:brainstorming", "superpowers"), ("my-review", "Personal")]
+    assert found[0]["description"] == "" and found[1]["description"] == "Does x"
+
+
+def test_prompt_names_the_repo_skill_only_when_set():
+    from review_desk.agents.prompt import build_prompt
+    state = {"iid": 1, "title": "t", "author": "a", "head_sha": "h", "base_sha": "b", "mode": "full"}
+    base = build_prompt({"path": "g/x", "instructions": ""}, state, [])
+    assert "Review method" not in base
+    with_skill = build_prompt({"path": "g/x", "instructions": "", "skill": "my-review"}, state, [])
+    assert "invoke the `my-review` skill" in with_skill and "## Output" in with_skill
+
+
+def test_activity_shows_tools_and_invoked_skills():
+    events = [
+        {"type": "system", "subtype": "init", "plugins": [{"name": "code-review"}]},
+        {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "name": "Skill", "input": {"skill": "code-review"}},
+            {"type": "tool_use", "name": "Read", "input": {}}, {"type": "text", "text": "hi"}]}},
+        {"type": "assistant", "parent_tool_use_id": "t1", "message": {"content": [
+            {"type": "tool_use", "name": "Read", "input": {}}]}},
+    ]
+    act = runner.claude_activity(events)
+    assert act == {"tools": {"Skill": 1, "Read": 2}, "skills": ["code-review"], "plugins": ["code-review"]}
+    assert runner.skill_used("code-review:code-review", act["skills"])
+    assert not runner.skill_used("my-review", act["skills"])
+
+
+async def test_repo_skill_is_saved_and_old_databases_get_the_column(env, tmp_path):
+    import sqlite3
+    from review_desk.app import create_app
+    app = create_app(env["svc"])
+    app.state.svc = env["svc"]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8765") as c:
+        repo = env["store"].repo(env["repo_id"])
+        body = {k: repo[k] for k in ("name", "project", "base_url", "path", "git_url", "backend", "instructions")}
+        assert (await c.put(f"/api/repos/{env['repo_id']}", json={**body, "skill": "my-review"})).status_code == 200
+    assert env["store"].repo(env["repo_id"])["skill"] == "my-review"
+
+    old = tmp_path / "old.sqlite3"
+    db = sqlite3.connect(old)
+    db.execute("CREATE TABLE repos (id INTEGER PRIMARY KEY, name TEXT NOT NULL, project TEXT NOT NULL DEFAULT '',"
+               " provider TEXT NOT NULL DEFAULT 'gitlab', base_url TEXT NOT NULL, path TEXT NOT NULL,"
+               " git_url TEXT NOT NULL DEFAULT '', backend TEXT NOT NULL DEFAULT '',"
+               " instructions TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL)")
+    db.execute("INSERT INTO repos (name, base_url, path, created_at) VALUES ('x', 'https://g', 'g/x', 0)")
+    db.commit()
+    db.close()
+    assert Store(old).repos()[0]["skill"] == ""
+
+
+async def test_review_uses_repo_skill_unless_the_row_picks_another(env, monkeypatch):
+    seen = []
+
+    async def fake_agent(backend, prompt, workdir, run_dir, settings, skill=""):
+        seen.append((skill, "Review method" in prompt))
+        return {"verdict": "approve", "summary": "", "architecture": "", "previous_threads": [], "findings": []}
+
+    monkeypatch.setattr(service_mod, "run_agent", fake_agent)
+    monkeypatch.setattr(runner.shutil, "which", lambda b: "/bin/x")
+    svc, store = env["svc"], env["store"]
+    await svc.refresh_repo(env["repo_id"])
+    iid = 7  # the open, reviewable MR of the fixture
+    store.update_repo(env["repo_id"], {"skill": "my-review"})
+    for pick in (None, "", "other:skill"):  # repo default, built-in, another skill
+        rid = svc.start_review(env["repo_id"], iid, None, pick)
+        await svc.tasks[rid]
+        assert store.review(rid)["skill"] == ("my-review" if pick is None else pick)
+    assert seen == [("my-review", True), ("", False), ("other:skill", True)]
+
+
+async def test_api_refuses_other_hosts_and_cross_site_writes(env):
+    """DNS rebinding (foreign Host) and CSRF (foreign Origin on a write) must not reach the API."""
+    from review_desk.app import create_app
+    app = create_app(env["svc"])
+    app.state.svc = env["svc"]
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://evil.example:8765") as c:
+        assert (await c.get("/api/overview")).status_code == 403
+    async with httpx.AsyncClient(transport=transport, base_url="http://127.0.0.1:8765") as c:
+        assert (await c.get("/api/overview")).status_code == 200
+        r = await c.patch("/api/settings", json={"concurrency": 2}, headers={"Origin": "https://evil.example"})
+        assert r.status_code == 403
+        r = await c.patch("/api/settings", json={"concurrency": 2}, headers={"Origin": "http://127.0.0.1:8765"})
+        assert r.status_code == 200
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost:8765") as c:
+        assert (await c.get("/api/overview")).status_code == 200

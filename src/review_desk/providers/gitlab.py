@@ -1,0 +1,107 @@
+"""GitLab REST client. The only code that talks to GitLab; reads and writes both go through here."""
+import base64
+import urllib.parse
+from typing import Any
+
+import httpx
+
+
+class GitLabError(Exception):
+    pass
+
+
+class GitLab:
+    def __init__(self, base_url: str, project_path: str, token: str, transport: httpx.AsyncBaseTransport | None = None):
+        self.base_url = base_url.rstrip("/")
+        self.project_path = project_path
+        self.token = token
+        self.pid = urllib.parse.quote(project_path, safe="")
+        self.http = httpx.AsyncClient(
+            base_url=f"{self.base_url}/api/v4/", headers={"PRIVATE-TOKEN": token}, timeout=60, transport=transport)
+
+    async def close(self):
+        await self.http.aclose()
+
+    async def _req(self, method: str, path: str, **kw) -> Any:
+        r = await self.http.request(method, path, **kw)
+        if r.status_code >= 400:
+            raise GitLabError(f"{method} {path} -> {r.status_code}: {r.text[:500]}")
+        return r.json() if r.content else None
+
+    async def _get_all(self, path: str, params: dict | None = None) -> list:
+        out, page = [], 1
+        while True:
+            data = await self._req("GET", path, params={**(params or {}), "per_page": 100, "page": page})
+            out.extend(data)
+            if len(data) < 100:
+                return out
+            page += 1
+
+    def _mr(self, iid: int) -> str:
+        return f"projects/{self.pid}/merge_requests/{iid}"
+
+    # reads
+    async def me(self) -> str:
+        return (await self._req("GET", "user"))["username"]
+
+    async def review_mrs(self, username: str) -> list[dict]:
+        return await self._get_all(f"projects/{self.pid}/merge_requests",
+                                   {"state": "opened", "reviewer_username": username})
+
+    async def merged_mrs(self, username: str, since: str) -> list[dict]:
+        """Merged MRs I review, touched since `since` (ISO 8601). Caller filters by merged_at."""
+        return await self._get_all(f"projects/{self.pid}/merge_requests",
+                                   {"state": "merged", "reviewer_username": username, "updated_after": since})
+
+    async def mr(self, iid: int) -> dict:
+        return await self._req("GET", self._mr(iid))
+
+    async def versions(self, iid: int) -> list[dict]:
+        """Newest first."""
+        return await self._get_all(f"{self._mr(iid)}/versions")
+
+    async def discussions(self, iid: int) -> list[dict]:
+        return await self._get_all(f"{self._mr(iid)}/discussions")
+
+    async def approvals(self, iid: int) -> dict:
+        return await self._req("GET", f"{self._mr(iid)}/approvals")
+
+    # writes: called only from publish.py / the approve endpoint, after the user clicked
+    async def post_inline(self, iid: int, body: str, version: dict, file: str, line: int, side: str,
+                          old_path: str | None = None) -> str:
+        position = {
+            "position_type": "text",
+            "base_sha": version["base_commit_sha"],
+            "start_sha": version["start_commit_sha"],
+            "head_sha": version["head_commit_sha"],
+            "new_path": file,
+            "old_path": old_path or file,
+        }
+        position["old_line" if side == "old" else "new_line"] = line
+        d = await self._req("POST", f"{self._mr(iid)}/discussions", json={"body": body, "position": position})
+        return self._note_url(iid, d["notes"][0]["id"])
+
+    async def post_note(self, iid: int, body: str) -> str:
+        n = await self._req("POST", f"{self._mr(iid)}/notes", json={"body": body})
+        return self._note_url(iid, n["id"])
+
+    async def approve(self, iid: int, sha: str | None = None):
+        await self._req("POST", f"{self._mr(iid)}/approve", json={"sha": sha} if sha else {})
+
+    async def unapprove(self, iid: int):
+        await self._req("POST", f"{self._mr(iid)}/unapprove")
+
+    def _note_url(self, iid: int, note_id: int) -> str:
+        return f"{self.base_url}/{self.project_path}/-/merge_requests/{iid}#note_{note_id}"
+
+    # git access for the local cache clone
+    def default_clone_url(self) -> str:
+        return f"{self.base_url}/{self.project_path}.git"
+
+    def git_auth_env(self, clone_url: str) -> dict:
+        """Env for `git fetch` over https: header passed via GIT_CONFIG_* (never written to disk or argv)."""
+        if not clone_url.startswith("http"):
+            return {}  # ssh: user's own keys
+        cred = base64.b64encode(f"oauth2:{self.token}".encode()).decode()
+        return {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraHeader",
+                "GIT_CONFIG_VALUE_0": f"Authorization: Basic {cred}"}

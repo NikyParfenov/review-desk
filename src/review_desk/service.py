@@ -1,0 +1,376 @@
+"""Use cases behind the UI: refresh MR lists, run reviews (queued, N at a time), publish chosen comments, approve."""
+import asyncio
+import json
+import shutil
+import time
+import traceback
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta, timezone
+
+from . import config, keychain
+from .agents.prompt import build_prompt, write_context
+from .agents.runner import AgentError, available_backends, pick_backend, run_agent
+from .agents.schema import SEVERITIES
+from .gitcache import GitCache
+from .providers.gitlab import GitLab
+from .state import mr_state
+from .store import Store
+
+SEV_LABEL = {"critical": "🔴 **Critical**", "important": "🟠 **Important**", "minor": "🟡 **Minor**"}
+VERDICT_EN = {"approve": "Approve", "approve_with_comments": "Approve with comments",
+              "request_changes": "Request changes", "waiting_for_author": "Waiting for author",
+              "no_changes": "No changes, no blockers"}
+
+
+class ServiceError(Exception):
+    pass
+
+
+MERGED_OPTIONS = (0, 3, 5, 7, 14)  # 0 = don't show merged MRs
+MERGED_WINDOW = 14  # read this many days of merged MRs from GitLab; the UI filters down to the chosen N
+MAX_CONCURRENCY = 10
+
+
+def merge_info(mr: dict) -> dict:
+    return {"has_conflicts": bool(mr.get("has_conflicts")), "merge_status": mr.get("detailed_merge_status")}
+
+
+def computed_verdict(findings: list[dict]) -> str:
+    live = {f["severity"] for f in findings if not f.get("dropped")}
+    if "critical" in live:
+        return "request_changes"
+    return "approve_with_comments" if "important" in live else "approve"
+
+
+def location(f: dict) -> str:
+    if not f.get("file"):
+        return ""
+    return f"`{f['file']}:{f['line']}`" if f.get("line") else f"`{f['file']}`"
+
+
+def inline_body(f: dict) -> str:
+    return f"{SEV_LABEL[f['severity']]} — {f['body_en']}"
+
+
+POST_MODES = ("inline", "single")  # line comments (+ one note for findings without a line) | everything in one note
+
+
+def general_note(findings: list[dict]) -> str:
+    """One MR comment with the given findings grouped by severity, each prefixed with its file:line if it has one."""
+    parts = []
+    for sev in SEVERITIES:
+        group = [f for f in findings if f["severity"] == sev]
+        if group:
+            lines = [f"- {location(f)} — {f['body_en']}" if location(f) else f"- {f['body_en']}" for f in group]
+            parts.append(SEV_LABEL[sev] + "\n" + "\n".join(lines))
+    return "\n\n".join(parts)
+
+
+class Service:
+    def __init__(self, store: Store, transport=None):
+        self.store = store
+        self.settings = config.load_settings()
+        self.slots = asyncio.Condition()  # agent runs at once <= settings["concurrency"], changeable at runtime
+        self.active = 0
+        self.tasks: dict[int, asyncio.Task] = {}
+        self.refreshing: set[int] = set()
+        self.transport = transport  # tests inject a fake GitLab
+
+    # plumbing
+    @asynccontextmanager
+    async def provider(self, repo: dict):
+        token = keychain.get_token(repo["id"])
+        if not token:
+            raise ServiceError(f"no token for repo {repo['name']}: set it in repo settings")
+        gl = GitLab(repo["base_url"], repo["path"], token, transport=self.transport)
+        try:
+            yield gl
+        finally:
+            await gl.close()
+
+    def git(self, repo: dict, gl: GitLab) -> GitCache:
+        url = repo["git_url"] or gl.default_clone_url()
+        return GitCache(repo["id"], url, gl.git_auth_env(url))
+
+    @asynccontextmanager
+    async def slot(self):
+        async with self.slots:
+            await self.slots.wait_for(lambda: self.active < self.settings["concurrency"])
+            self.active += 1
+        try:
+            yield
+        finally:
+            async with self.slots:
+                self.active -= 1
+                self.slots.notify_all()
+
+    async def update_settings(self, patch: dict):
+        """UI-editable settings only; the rest stays in config.json."""
+        clean = {}
+        if "concurrency" in patch:
+            n = patch["concurrency"]
+            if not isinstance(n, int) or not 1 <= n <= MAX_CONCURRENCY:
+                raise ServiceError(f"concurrency must be 1..{MAX_CONCURRENCY}")
+            clean["concurrency"] = n
+        if "merged_days" in patch:
+            if patch["merged_days"] not in MERGED_OPTIONS:
+                raise ServiceError(f"merged_days must be one of {MERGED_OPTIONS}")
+            clean["merged_days"] = patch["merged_days"]
+        self.settings.update(clean)
+        config.save_settings(clean)
+        async with self.slots:  # a higher limit lets queued runs start right away
+            self.slots.notify_all()
+
+    def repo(self, repo_id: int) -> dict:
+        r = self.store.repo(repo_id)
+        if not r:
+            raise ServiceError(f"repo {repo_id} not found")
+        return r
+
+    # MR lists
+    async def refresh_repo(self, repo_id: int) -> list[dict]:
+        repo = self.repo(repo_id)
+        self.refreshing.add(repo_id)
+        try:
+            async with self.provider(repo) as gl:
+                me = await gl.me()
+                git = self.git(repo, gl)
+                listed = await gl.review_mrs(me)
+                lim = asyncio.Semaphore(4)
+
+                async def one(m):
+                    if m.get("draft"):  # not analysed, but approvals are shown: a draft can be approved too
+                        async with lim:
+                            approved_by = await self._approved_by(gl, m["iid"])
+                        return {"iid": m["iid"], "title": m["title"], "url": m["web_url"], "draft": True,
+                                "author": m["author"]["username"], "created_at": m.get("created_at"), **merge_info(m), "mode": "draft",
+                                "approved_by": approved_by, "approved_by_me": me in approved_by}
+                    async with lim:
+                        try:
+                            return await mr_state(gl, git, m["iid"], me)
+                        except Exception as e:  # one broken MR must not hide the rest
+                            return {"iid": m["iid"], "title": m["title"], "url": m["web_url"], "draft": False,
+                                    "author": m["author"]["username"], "created_at": m.get("created_at"), **merge_info(m), "mode": "error", "error": str(e),
+                                    "approved_by_me": False}
+                states = list(await asyncio.gather(*(one(m) for m in listed)))
+                states += await self._merged(gl, me)
+            self.store.replace_mrs(repo_id, states)
+            return states
+        finally:
+            self.refreshing.discard(repo_id)
+
+    @staticmethod
+    async def _approved_by(gl: GitLab, iid: int) -> list[str]:
+        try:
+            return [a["user"]["username"] for a in (await gl.approvals(iid)).get("approved_by", [])]
+        except Exception:  # approval info is nice-to-have; don't drop the row
+            return []
+
+    async def _merged(self, gl: GitLab, me: str) -> list[dict]:
+        """MRs I review merged in the last MERGED_WINDOW days (the UI shows the chosen `merged_days` of them):
+        lightweight read-only rows, one approvals call each; no git fetch, versions or discussions.
+        GitLab filters by updated_after; merged_at is checked here."""
+        days = self.settings.get("merged_days") or 0
+        if days <= 0:
+            return []
+        days = max(days, MERGED_WINDOW)
+        since = datetime.now(timezone.utc) - timedelta(days=days)
+        listed = [m for m in await gl.merged_mrs(me, since.isoformat())
+                  if m.get("merged_at") and datetime.fromisoformat(m["merged_at"].replace("Z", "+00:00")) >= since]
+        lim = asyncio.Semaphore(4)
+
+        async def one(m):
+            async with lim:
+                approved_by = await self._approved_by(gl, m["iid"])
+            return {"iid": m["iid"], "title": m["title"], "url": m["web_url"], "draft": False,
+                    "author": m["author"]["username"], "created_at": m.get("created_at"), "mode": "merged", "merged_at": m["merged_at"],
+                    "approved_by": approved_by, "approved_by_me": me in approved_by}
+
+        return list(await asyncio.gather(*(one(m) for m in listed)))
+
+    # reviews
+    def start_review(self, repo_id: int, iid: int, backend: str | None = None, skill: str | None = None) -> int:
+        """skill: None = the repo's default, "" = built-in method, else a skill name."""
+        repo = self.repo(repo_id)
+        state = self.store.mr(repo_id, iid) or {}
+        if state.get("mode") == "merged":
+            raise ServiceError(f"!{iid} is already merged: nothing to review")
+        try:
+            # explicit choice must exist; the repo default silently falls back to whatever is installed
+            backend = pick_backend(backend, self.settings) if backend else pick_backend(
+                repo["backend"] if repo["backend"] in available_backends(self.settings) else None, self.settings)
+        except AgentError as e:
+            raise ServiceError(str(e))
+        skill = (repo.get("skill") or "") if skill is None else skill
+        skill = skill.strip()
+        review_id = self.store.add_review(repo_id, iid, state.get("head_sha", ""), state.get("mode", "full"), backend,
+                                          skill)
+        self.tasks[review_id] = asyncio.create_task(self._review(review_id, {**repo, "skill": skill}, iid, backend))
+        return review_id
+
+    def cancel_review(self, review_id: int):
+        t = self.tasks.get(review_id)
+        if t and not t.done():
+            t.cancel()
+
+    async def _review(self, review_id: int, repo: dict, iid: int, backend: str):
+        run_dir = config.RUNS_DIR / str(review_id)
+        run_dir.mkdir(parents=True, exist_ok=True)
+        workdir = run_dir / "code"
+        git = None
+        try:
+            async with self.slot():
+                self.store.set_review(review_id, status="running", run_dir=str(run_dir))
+                async with self.provider(repo) as gl:
+                    me = await gl.me()
+                    git = self.git(repo, gl)
+                    state = await mr_state(gl, git, iid, me, with_context=True)
+                idiff = state.pop("_interdiff")
+                self.store.put_mr(repo["id"], state)
+                self.store.set_review(review_id, head_sha=state["head_sha"], mode=state["mode"])
+
+                if state["mode"] == "no-changes":
+                    verdict = "waiting_for_author" if state["my_open_threads"] else "no_changes"
+                    self.store.set_review(review_id, status="done", result={
+                        "verdict": verdict, "summary": "Nothing new since my last comments.",
+                        "architecture": "", "previous_threads": [],
+                        "open_threads": state["my_open_threads"]})
+                    return
+
+                diff = git.diff(state["base_sha"], state["head_sha"])
+                await git.add_worktree(state["head_sha"], workdir)
+                extra = write_context(workdir, state, diff, idiff)
+                prompt = build_prompt(repo, state, extra)
+                out = await run_agent(backend, prompt, workdir, run_dir, self.settings, repo["skill"])
+
+            findings = out.get("findings") or []
+            if state["mode"] != "replies":
+                out["verdict"] = computed_verdict(findings)
+            self.store.add_findings(review_id, findings)
+            self.store.set_review(review_id, status="done", result={k: v for k, v in out.items() if k != "findings"})
+        except asyncio.CancelledError:
+            self.store.set_review(review_id, status="failed", error="cancelled")
+        except Exception as e:
+            (run_dir / "error.txt").write_text(traceback.format_exc())
+            self.store.set_review(review_id, status="failed", error=f"{type(e).__name__}: {e}")
+        finally:
+            if git and workdir.exists():
+                await git.remove_worktree(workdir)
+            elif workdir.exists():
+                shutil.rmtree(workdir, ignore_errors=True)
+            self.tasks.pop(review_id, None)
+
+    # publishing
+    def _split(self, review_id: int, mode: str) -> tuple[list[dict], list[dict]]:
+        """Selected, not yet posted findings -> (line comments, findings for the one general note)."""
+        if mode not in POST_MODES:
+            raise ServiceError(f"mode must be one of {POST_MODES}")
+        chosen = [f for f in self.store.findings(review_id) if f["selected"] and not f["posted_url"]]
+        if mode == "single":
+            return [], chosen
+        inline = [f for f in chosen if f["file"] and f["line"]]
+        return inline, [f for f in chosen if f not in inline]
+
+    def preview(self, review_id: int, mode: str) -> dict:
+        inline, general = self._split(review_id, mode)
+        return {"inline": [{"id": f["id"], "where": location(f), "body": inline_body(f)} for f in inline],
+                "general": general_note(general) if general else ""}
+
+    async def publish(self, review_id: int, mode: str, general_override: str | None = None) -> dict:
+        review = self.store.review(review_id)
+        if not review or review["status"] != "done":
+            raise ServiceError("review is not finished")
+        repo = self.repo(review["repo_id"])
+        inline, general = self._split(review_id, mode)
+        report = {"inline": [], "general": None}
+        async with self.provider(repo) as gl:
+            if inline:
+                versions = await gl.versions(review["iid"])
+                # comment against the version that was reviewed, so line numbers match even if the author pushed since
+                version = next((v for v in versions if v["head_commit_sha"] == review["head_sha"]), versions[0])
+            for f in inline:
+                try:
+                    url = await gl.post_inline(review["iid"], inline_body(f), version, f["file"], f["line"], f["side"])
+                    self.store.update_finding(f["id"], {"posted_url": url, "post_error": None})
+                    report["inline"].append({"id": f["id"], "url": url})
+                except Exception as e:
+                    self.store.update_finding(f["id"], {"post_error": str(e)})
+                    report["inline"].append({"id": f["id"], "error": str(e)})
+            body = general_override if general_override is not None else (general_note(general) if general else "")
+            if body.strip():
+                url = await gl.post_note(review["iid"], body)
+                for f in general:
+                    self.store.update_finding(f["id"], {"posted_url": url, "post_error": None})
+                report["general"] = url
+        return report
+
+    async def sync_posted(self, review_id: int) -> int:
+        """Forget 'posted' for findings whose GitLab comment was deleted, so they can be published again in either mode.
+        One discussions call; nothing is posted. Returns how many findings were reset."""
+        review = self.store.review(review_id)
+        if not review:
+            raise ServiceError("review not found")
+        posted = [f for f in self.store.findings(review_id) if f["posted_url"]]
+        if not posted:
+            return 0
+        async with self.provider(self.repo(review["repo_id"])) as gl:
+            alive = {str(n.get("id")) for d in await gl.discussions(review["iid"]) for n in d["notes"]}
+        gone = [f for f in posted if f["posted_url"].rpartition("#note_")[2] not in alive]
+        for f in gone:
+            self.store.update_finding(f["id"], {"posted_url": None,
+                                                "post_error": "The comment was deleted in GitLab: it goes out again with "
+                                                              "the next publish unless you untick it."})
+        return len(gone)
+
+    async def approve(self, repo_id: int, iid: int, undo: bool = False):
+        repo = self.repo(repo_id)
+        state = self.store.mr(repo_id, iid) or {}
+        if state.get("mode") == "merged":
+            raise ServiceError(f"!{iid} is already merged")
+        async with self.provider(repo) as gl:
+            if undo:
+                await gl.unapprove(iid)
+            else:
+                await gl.approve(iid, state.get("head_sha"))
+            me = await gl.me() if state else None
+        if state:
+            by = [u for u in state.get("approved_by", []) if u != me]
+            state["approved_by"] = by if undo else by + [me]
+            state["approved_by_me"] = not undo
+            self.store.put_mr(repo_id, state)
+
+    # overview for the UI
+    def overview(self) -> list[dict]:
+        latest = self.store.latest_reviews()
+        out = []
+        for repo in self.store.repos():
+            mrs = []
+            for m in self.store.mrs(repo["id"]):
+                r = latest.get((repo["id"], m["iid"]))
+                if r:
+                    counts = {s: 0 for s in SEVERITIES}
+                    for f in self.store.findings(r["id"]):
+                        if not f["dropped"]:
+                            counts[f["severity"]] += 1
+                    r = {**r, "counts": counts, "stale": bool(m.get("head_sha")) and r["head_sha"] != m.get("head_sha")}
+                desc = (m.get("description") or "").strip()
+                mrs.append({**{k: v for k, v in m.items() if k not in ("threads", "description")},
+                            "description_preview": desc[:600] + ("…" if len(desc) > 600 else ""), "review": r})
+            out.append({"repo": repo, "has_token": keychain.has_token(repo["id"]),
+                        "refreshing": repo["id"] in self.refreshing, "mrs": mrs})
+        return out
+
+    def review_detail(self, review_id: int) -> dict:
+        r = self.store.review(review_id)
+        if not r:
+            raise ServiceError("review not found")
+        mr = self.store.mr(r["repo_id"], r["iid"]) or {}
+        threads = {t["id"]: t for t in mr.get("threads", [])}
+        return {"review": r, "mr": {k: mr.get(k) for k in ("iid", "title", "url", "author", "mode", "approved_by_me",
+                                                           "head_sha", "description")},
+                "threads": threads, "findings": self.store.findings(review_id),
+                "elapsed": round((r["finished_at"] or time.time()) - r["created_at"])}
+
+
+def dump(obj) -> str:
+    return json.dumps(obj, ensure_ascii=False)

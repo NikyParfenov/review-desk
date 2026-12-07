@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review Desk</title>
+<link rel="stylesheet" href="/static/style.css">
+<script>/* before first paint, so a saved theme doesn't flash */
+  const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t;</script>
+</head>
+<body>
+<header>
+  <h1>Review Desk</h1>
+  <div class="bar">
+    <span id="runinfo" class="muted"></span>
+    <label class="ctl" title="How many review agents run at once; the rest wait in a queue">Parallel review agents
+      <select id="concurrency"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label>
+    <label class="ctl" title="Merged MRs where you were a reviewer, shown read-only at the bottom of each table">Show merged MRs
+      <select id="mergedDays"><option value="0">don't show</option><option value="3">from the last 3 days</option><option value="5">from the last 5 days</option><option value="7">from the last 7 days</option><option value="14">from the last 14 days</option></select></label>
+    <button id="refreshAll">Refresh all</button>
+    <button id="reviewPending">Review all pending</button>
+    <button id="addRepo" class="primary">+ Repository</button>
+    <button id="themeToggle" title="Switch light / dark theme"></button>
+  </div>
+</header>
+<main>
+  <p id="empty" class="muted hidden">No repositories yet. Add one: GitLab URL, project path and a dedicated token (<code>api</code> + <code>read_repository</code>, or a fine-grained token).</p>
+  <div id="repos"></div>
+</main>
+
+<aside id="detail" class="hidden">
+  <div class="detail-head">
+    <div id="detailTitle"></div>
+    <button id="closeDetail" title="Close">✕</button>
+  </div>
+  <div id="detailBody"></div>
+  <div id="publishBar" class="hidden">
+    <span class="muted">Post as</span>
+    <span class="seg" id="postMode">
+      <button data-post="inline" title="Each finding with a file and line becomes a comment on that line; findings without a line go into one general comment">Line comments</button><button data-post="single" title="All findings in one comment, without anchoring to lines">One message</button>
+    </span>
+    <span id="selCount" class="muted"></span>
+    <button id="previewBtn" class="primary">Preview and publish…</button>
+  </div>
+</aside>
+
+<dialog id="repoDialog">
+  <form id="repoForm" method="dialog">
+    <h2 id="repoDialogTitle">Repository</h2>
+    <label>Name <input name="name" required placeholder="backend"></label>
+    <label>Project (group in the list) <input name="project" placeholder="Client or team (optional)"></label>
+    <label>GitLab URL <input name="base_url" required placeholder="https://gitlab.example.com"></label>
+    <label>Project path <input name="path" required placeholder="group/backend"></label>
+    <label>Git clone URL (empty = https with the token) <input name="git_url" placeholder="git@gitlab.example.com:group/backend.git"></label>
+    <label>Default agent
+      <select name="backend"><option value="">from settings</option><option value="claude">Claude Code</option><option value="codex">Codex</option></select>
+    </label>
+    <label>Default review method (can be changed per MR in the list)
+      <select name="skill" id="repoSkill"></select>
+      <input name="skill_custom" id="repoSkillCustom" class="hidden" autocomplete="off" data-lpignore="true" data-1p-ignore placeholder="skill name, e.g. security-review">
+      <span class="hint" id="repoSkillHint">Built-in: Review Desk's own method. A skill: the agent follows that skill's method; rules, safety and output format stay Review Desk's. Skills that fetch or post to GitHub/GitLab themselves won't work: the agent has no network.</span>
+    </label>
+    <label>Token (api + read_repository, or fine-grained) <input name="token" type="password" autocomplete="off" placeholder="leave empty to keep the current one"></label>
+    <label>Review rules for this repo
+      <textarea name="instructions" rows="5" placeholder="Optional. E.g.: ticket ID must be in the MR title; migrations need a rollback; ignore generated files."></textarea>
+    </label>
+    <div class="row">
+      <button type="button" id="deleteRepo" class="danger hidden">Delete</button>
+      <span class="grow"></span>
+      <button type="button" id="cancelRepo">Cancel</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="publishDialog">
+  <h2>Publish to GitLab</h2>
+  <div id="inlineList"></div>
+  <h3>General comment</h3>
+  <textarea id="generalBody" rows="14" placeholder="(empty: no general comment is posted)"></textarea>
+  <div class="row">
+    <span class="grow"></span>
+    <button type="button" id="cancelPublish">Cancel</button>
+    <button type="button" id="confirmPublish" class="primary">Publish</button>
+  </div>
+</dialog>
+
+<div id="toast" class="hidden"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

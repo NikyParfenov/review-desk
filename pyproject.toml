@@ -1,0 +1,33 @@
+[project]
+name = "review-desk"
+version = "0.1.0"
+description = "Local dashboard for MR reviews by Claude Code / Codex agents"
+readme = "README.md"
+authors = [
+    { name = "Nikita", email = "nikyparfenov@gmail.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.165.2",
+    "httpx>=0.29.0",
+    "keyring>=25.7.0",
+    "pydantic>=2.14.4",
+    "uvicorn[standard]>=0.55.0",
+]
+
+[project.scripts]
+review-desk = "review_desk.app:main"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+]

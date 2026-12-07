@@ -1,0 +1,489 @@
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const MODE = { full: "New", "follow-up": "Updated", replies: "Replies", "no-changes": "No changes", draft: "Draft", error: "Error", merged: "Merged" };
+const VERDICT = { approve: "Approve", approve_with_comments: "Approve with comments", request_changes: "Request changes", waiting_for_author: "Waiting for author", no_changes: "No changes, no blockers" };
+const SEV = { critical: ["🔴", "Critical", "sev-c"], important: ["🟠", "Important", "sev-i"], minor: ["🟡", "Minor", "sev-m"] };
+const THREAD = { fixed: "fixed", answered: "answered", not_addressed: "not addressed", disputed: "disputed" };
+
+let data = { repos: [] };
+let skills = []; // [{name, group, description}] from /api/skills
+const choice = new Map(); // "repo:iid" -> {backend, skill} picked in a row; survives re-renders
+let openReview = null; // review id shown in the side panel
+let pollTimer = null;
+
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || r.statusText);
+  return j;
+}
+
+function toast(msg, ms = 3500) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.classList.remove("hidden");
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.add("hidden"), ms);
+}
+
+async function guard(fn) {
+  try { return await fn(); } catch (e) { toast("Error: " + e.message, 7000); }
+}
+
+// ---------- list ----------
+async function loadSkills() {
+  skills = (await api("GET", "/api/skills").catch(() => ({ skills: [] }))).skills;
+}
+
+// <option>s for a review method: Built-in, then review-related skills, then the rest by plugin
+function skillOptions(selected) {
+  const opt = (s, label) => `<option value="${esc(s.name)}" title="${esc(s.description || s.name)}" ${s.name === selected ? "selected" : ""}>${esc(label)}</option>`;
+  const short = (n) => n.split(":").pop();
+  // "review" in the name, or a description about reviewing code (not e.g. "review access policy")
+  const isReview = (s) => /review/i.test(s.name.split(":").pop()) || /code.?review|review(ing)? (a |the |your )?(code|changes|diff|pull|merge|PR|MR)/i.test(s.description);
+  let html = `<option value="" ${selected ? "" : "selected"}>Built-in</option>`;
+  const rev = skills.filter(isReview);
+  if (rev.length) html += `<optgroup label="Review skills">${rev.map((s) => opt(s, s.name)).join("")}</optgroup>`;
+  const groups = {};
+  for (const s of skills.filter((s) => !isReview(s))) (groups[s.group] ||= []).push(s);
+  for (const [g, list] of Object.entries(groups)) html += `<optgroup label="${esc(g)}">${list.map((s) => opt(s, short(s.name))).join("")}</optgroup>`;
+  if (selected && !skills.some((s) => s.name === selected)) html += `<option value="${esc(selected)}" selected>${esc(selected)}</option>`;
+  return html;
+}
+
+async function load() {
+  data = await api("GET", "/api/overview");
+  render();
+  schedule();
+}
+
+function schedule() {
+  clearTimeout(pollTimer);
+  const busy = data.running > 0 || data.repos.some((r) => r.refreshing);
+  pollTimer = setTimeout(async () => {
+    await guard(load);
+    if (openReview) await guard(() => showReview(openReview, true));
+  }, busy ? 2500 : 20000);
+}
+
+const VERDICT_CLS = { approve: "b-approved", approve_with_comments: "b-approved", request_changes: "b-error",
+  waiting_for_author: "b-follow-up", no_changes: "b-no-changes" };
+
+function reviewCell(m) {
+  const r = m.review;
+  if (!r) return '<span class="muted">—</span>';
+  if (r.status === "queued") return '<span class="badge b-queued">⏳ queued</span>';
+  if (r.status === "running") return `<span class="badge b-running"><span class="spin"></span>reviewing · ${esc(BACKEND_NAME[r.backend] || r.backend)}</span>`;
+  if (r.status === "failed") return `<span class="badge b-failed" title="${esc(r.error)}">failed</span> <a href="#" data-open="${r.id}">details</a>`;
+  const v = r.result?.verdict;
+  const c = r.counts || {};
+  const n = (c.critical ?? 0) + (c.important ?? 0) + (c.minor ?? 0);
+  const counts = n ? ` <span class="sev-c">🔴${c.critical ?? 0}</span> <span class="sev-i">🟠${c.important ?? 0}</span> <span class="sev-m">🟡${c.minor ?? 0}</span>` : "";
+  const stale = r.stale ? ' <span class="stale" title="New commits were pushed after this review">outdated</span>' : "";
+  return `<span class="badge ${VERDICT_CLS[v] || ""}">${esc(VERDICT[v] || v || "done")}</span>${counts}${stale}
+    <button class="small" data-open="${r.id}">${n ? `Comments (${n})` : "Open"}</button>`;
+}
+
+// collapsed repo cards and project groups, remembered across reloads
+const collapsed = new Set(JSON.parse(localStorage.getItem("collapsed") || "[]"));
+const saveCollapsed = () => localStorage.setItem("collapsed", JSON.stringify([...collapsed]));
+
+const mergedVisible = (m) => m.mode !== "merged" ||
+  (data.merged_days > 0 && Date.now() - new Date(m.merged_at) <= data.merged_days * 86400e3);
+
+function repoCard({ repo, mrs, has_token, refreshing }) {
+  const key = `repo:${repo.id}`;
+  const shown = mrs.filter(mergedVisible);
+  const open = shown.filter((m) => m.mode !== "merged");
+  const todo = open.filter((m) => ["full", "follow-up", "replies"].includes(m.mode)).length;
+  const running = open.filter((m) => m.review && ["queued", "running"].includes(m.review.status)).length;
+  const summary = [`${open.length} open`, todo && `${todo} to review`, running && `${running} reviewing`]
+    .filter(Boolean).join(" · ");
+  return `<section class="repo ${collapsed.has(key) ? "collapsed" : ""}">
+    <div class="repo-head" data-collapse="${key}">
+      <span class="chev">▾</span>
+      <div class="repo-title"><b>${esc(repo.name)}</b> <span class="muted">${esc(repo.path)}</span></div>
+      <span class="muted">${summary}</span>
+      ${has_token ? "" : '<span class="badge b-error">no token</span>'}
+      <span class="grow"></span>
+      <button class="small" data-refresh="${repo.id}" ${refreshing ? "disabled" : ""}>${refreshing ? "refreshing…" : "Refresh"}</button>
+      <button class="small" data-edit="${repo.id}">Settings</button>
+    </div>
+    <div class="repo-body">
+    ${shown.length ? `<div class="scroll"><table class="mrs">
+      <colgroup><col><col class="c-author"><col class="c-date"><col class="c-date"><col class="c-status"><col class="c-appr"><col class="c-review"><col class="c-actions"></colgroup>
+      <tr><th>MR</th><th>Author</th><th>Created</th><th>Merged</th><th>Status</th><th>Approved</th><th>Review</th><th></th></tr>
+      ${sortMrs(shown).map((m) => row(repo, m)).join("")}
+    </table></div>` : '<p class="muted" style="padding:0 14px">No MRs where you are a reviewer (or the list has not been refreshed yet).</p>'}
+    </div>
+  </section>`;
+}
+
+function render() {
+  const parts = [];
+  if (!data.backends.length) parts.push("⚠ neither claude nor codex CLI found");
+  if (data.running) parts.push(`agents running: ${data.running}`);
+  if (data.queued) parts.push(`queued: ${data.queued}`);
+  $("#runinfo").textContent = parts.join(" · ");
+  if ($("#concurrency")) $("#concurrency").value = data.concurrency;
+  if ($("#mergedDays")) $("#mergedDays").value = data.merged_days;
+  $("#empty").classList.toggle("hidden", data.repos.length > 0);
+  const groups = new Map();
+  for (const r of data.repos) {
+    const p = r.repo.project || "";
+    if (!groups.has(p)) groups.set(p, []);
+    groups.get(p).push(r);
+  }
+  const named = [...groups.keys()].some(Boolean);
+  $("#repos").innerHTML = [...groups].map(([project, repos]) => {
+    const key = `project:${project}`;
+    const head = named ? `<h2 class="project" data-collapse="${esc(key)}"><span class="chev">▾</span>${esc(project || "No project")}
+      <span class="muted">${repos.length} repo${repos.length > 1 ? "s" : ""}</span></h2>` : "";
+    return `<div class="group ${collapsed.has(key) ? "collapsed" : ""}">${head}<div class="group-body">${repos.map(repoCard).join("")}</div></div>`;
+  }).join("");
+}
+
+// open MRs first (as GitLab listed them), then merged ones, newest merge first
+const sortMrs = (mrs) => [...mrs.filter((m) => m.mode !== "merged"),
+  ...mrs.filter((m) => m.mode === "merged").sort((a, b) => b.merged_at.localeCompare(a.merged_at))];
+
+const day = (iso) => iso ? `<span class="muted" title="${esc(new Date(iso).toLocaleString())}">${esc(new Date(iso).toLocaleDateString())}</span>` : '<span class="muted">—</span>';
+
+// Approved column: who approved, and (for open MRs) the approve / unapprove toggle itself
+function approvedCell(repo, m) {
+  const by = m.approved_by || [];
+  const others = Math.max(0, by.length - (m.approved_by_me ? 1 : 0));
+  const who = by.length ? `Approved by ${by.join(", ")}` : "No approvals yet";
+  const othersChip = others ? `<span class="badge" title="${esc(who)}">✔ ${others}</span>` : "";
+  if (m.mode === "merged")
+    return m.approved_by_me ? `<span class="badge b-approved" title="${esc(who)}">✔ you${others ? ` +${others}` : ""}</span>`
+      : othersChip || '<span class="muted">—</span>';
+  const key = `${repo.id}:${m.iid}`;
+  if (m.approved_by_me)
+    return `<button class="small appr on" data-unapprove="${key}" title="${esc(who)}. Click to remove your approval">✔ you${others ? ` +${others}` : ""}</button>`;
+  return `<button class="small appr" data-approve="${key}" ${m.draft ? 'data-draft="1"' : ""} title="${esc(who)}">Approve</button> ${othersChip}`;
+}
+
+const MERGE_STATUS = { conflict: "Merge conflicts", need_rebase: "Needs a rebase", mergeable: "Can be merged",
+  ci_must_pass: "CI must pass", ci_still_running: "CI is running", discussions_not_resolved: "Unresolved threads",
+  not_approved: "Not approved yet", draft_status: "Draft", blocked_status: "Blocked by another MR", checking: "GitLab is checking" };
+// merge problems shown as an icon in front of the status text
+function mergeMark(m) {
+  if (m.mode === "merged") return "";
+  const tip = MERGE_STATUS[m.merge_status] || m.merge_status;
+  if (m.has_conflicts) return `<span class="mark-conflict" title="${esc(tip || "Merge conflicts")}">⚠</span>`;
+  if (m.merge_status === "need_rebase") return `<span class="mark-rebase" title="${esc(tip)}">↻</span>`;
+  return "";
+}
+
+function row(repo, m) {
+  const running = m.review && ["queued", "running"].includes(m.review.status);
+  const canReview = m.mode !== "error";
+  const merged = m.mode === "merged";
+  const err = m.mode === "error" ? ` title="${esc(m.error)}"` : "";
+  return `<tr class="${m.draft ? "draft" : ""} ${merged ? "merged" : ""}">
+    <td title="${esc(m.description_preview ? `${m.title}\n\n${m.description_preview}` : m.title)}"><a href="${esc(m.url)}" target="_blank">!${m.iid}</a> ${esc(m.title)}</td>
+    <td>${esc(m.author)}</td>
+    <td>${day(m.created_at)}</td>
+    <td>${merged ? day(m.merged_at) : ""}</td>
+    <td><span class="badge b-${m.mode}"${err}>${mergeMark(m)}${MODE[m.mode] || m.mode}</span></td>
+    <td>${approvedCell(repo, m)}</td>
+    <td>${reviewCell(m)}</td>
+    <td class="actions">${merged ? "" : `
+      ${running ? `<button class="small" data-cancel="${m.review.id}">Stop</button>` :
+        `${backendSelect(repo, m)}${skillSelect(repo, m)}
+         <button class="small" data-review="${repo.id}:${m.iid}" ${canReview && data.backends.length ? "" : "disabled"}>Review</button>`}`}
+    </td></tr>`;
+}
+
+const BACKEND_NAME = { claude: "Claude", codex: "Codex" };
+function backendSelect(repo, m) {
+  const avail = data.backends || [];
+  if (avail.length === 0) return '<span class="badge b-error" title="Install the claude or codex CLI">no agent</span>';
+  if (avail.length === 1) return `<span class="muted">${BACKEND_NAME[avail[0]]}</span>`;
+  const picked = choice.get(`${repo.id}:${m.iid}`)?.backend;
+  const def = avail.includes(picked) ? picked : avail.includes(repo.backend) ? repo.backend : avail[0];
+  return `<select class="small" data-backend="${repo.id}:${m.iid}">${avail.map((b) =>
+    `<option value="${b}" ${b === def ? "selected" : ""}>${BACKEND_NAME[b]}</option>`).join("")}</select>`;
+}
+
+function skillSelect(repo, m) {
+  const key = `${repo.id}:${m.iid}`;
+  const sel = choice.get(key)?.skill ?? (repo.skill || "");
+  return `<select class="small skill" data-skill="${key}" title="Review method: Built-in or a skill (default from the repo settings)">${skillOptions(sel)}</select>`;
+}
+
+document.addEventListener("change", (e) => {
+  const s = e.target.closest("[data-backend],[data-skill]");
+  if (!s) return;
+  const key = s.dataset.backend || s.dataset.skill;
+  choice.set(key, { ...choice.get(key), [s.dataset.backend ? "backend" : "skill"]: s.value });
+});
+
+document.addEventListener("click", (e) => {
+  const c = e.target.closest("[data-collapse]");
+  if (c && !e.target.closest("button,a,select")) {
+    const k = c.dataset.collapse;
+    collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k);
+    saveCollapsed();
+    return render();
+  }
+  const t = e.target.closest("[data-refresh],[data-edit],[data-review],[data-approve],[data-unapprove],[data-open],[data-cancel]");
+  if (!t) return;
+  e.preventDefault();
+  const d = t.dataset;
+  if (d.refresh) return guard(async () => { t.disabled = true; t.textContent = "refreshing…"; await api("POST", `/api/repos/${d.refresh}/refresh`); await load(); });
+  if (d.edit) return openRepoDialog(data.repos.find((r) => r.repo.id == d.edit).repo);
+  if (d.open) return guard(() => showReview(+d.open));
+  if (d.cancel) return guard(async () => { await api("POST", `/api/reviews/${d.cancel}/cancel`); await load(); });
+  if (d.review) {
+    const [repo, iid] = d.review.split(":");
+    const backend = $(`[data-backend="${d.review}"]`)?.value || null;
+    const skill = $(`[data-skill="${d.review}"]`)?.value ?? null;
+    const mr = data.repos.flatMap((r) => r.mrs.map((m) => [r.repo.id, m])).find(([r, m]) => r == repo && m.iid == iid)?.[1];
+    if (mr?.draft && !confirm(`!${iid} is a Draft. Review it anyway?`)) return;
+    return guard(async () => { await api("POST", `/api/repos/${repo}/mrs/${iid}/review`, { backend, skill }); await load(); });
+  }
+  if (d.approve || d.unapprove) {
+    const [repo, iid] = (d.approve || d.unapprove).split(":");
+    const undo = !!d.unapprove;
+    const q = undo ? `Remove your approval from !${iid} in GitLab?`
+      : d.draft ? `!${iid} is a Draft: the author may still be working on it. Approve it in GitLab anyway?`
+      : `Approve !${iid} in GitLab?`;
+    if (!confirm(q)) return;
+    return guard(async () => { await api("POST", `/api/repos/${repo}/mrs/${iid}/approve?undo=${undo}`); toast(undo ? "Approval removed" : "Approved"); await load(); });
+  }
+});
+
+const setSetting = (patch) => guard(async () => { await api("PATCH", "/api/settings", patch); await load(); });
+if ($("#concurrency")) $("#concurrency").onchange = (e) => setSetting({ concurrency: +e.target.value });
+if ($("#mergedDays")) $("#mergedDays").onchange = (e) => setSetting({ merged_days: +e.target.value });
+
+$("#refreshAll").onclick = () => guard(async () => {
+  await Promise.allSettled(data.repos.filter((r) => r.has_token).map((r) => api("POST", `/api/repos/${r.repo.id}/refresh`)));
+  await load();
+});
+
+$("#reviewPending").onclick = () => guard(async () => {
+  const todo = [];
+  for (const { repo, mrs } of data.repos)
+    for (const m of mrs) {
+      const fresh = m.review && m.review.status !== "failed" && !m.review.stale;
+      if (["full", "follow-up", "replies"].includes(m.mode) && !fresh) todo.push([repo.id, m.iid]);
+    }
+  if (!todo.length) return toast("Nothing to review: everything is up to date");
+  if (!confirm(`Start reviews for ${todo.length} MR(s)? Up to ${data.concurrency} run in parallel, the rest are queued.`)) return;
+  for (const [repo, iid] of todo) await api("POST", `/api/repos/${repo}/mrs/${iid}/review`, {});
+  await load();
+});
+
+// ---------- repo dialog ----------
+let editingRepo = null;
+function openRepoDialog(repo) {
+  editingRepo = repo || null;
+  const f = $("#repoForm");
+  f.reset();
+  $("#repoDialogTitle").textContent = repo ? `Repository: ${repo.name}` : "New repository";
+  if (repo) for (const k of ["name", "project", "base_url", "path", "git_url", "backend", "instructions"]) f.elements[k].value = repo[k] || "";
+  const fillSkills = () => {
+    $("#repoSkill").innerHTML = skillOptions(repo?.skill || "") + '<option value="__custom">Other (type a name)…</option>';
+    syncSkillField();
+  };
+  fillSkills();
+  loadSkills().then(fillSkills); // pick up skills installed since the page loaded
+  $("#deleteRepo").classList.toggle("hidden", !repo);
+  $("#repoDialog").showModal();
+}
+function syncSkillField() {
+  const sel = $("#repoSkill"), custom = sel.value === "__custom";
+  $("#repoSkillCustom").classList.toggle("hidden", !custom);
+  const s = skills.find((x) => x.name === sel.value);
+  $("#repoSkillHint").textContent = custom ? "Any skill name the agent can call, e.g. a built-in Claude Code one." :
+    s ? (s.description || s.name) : "Built-in: Review Desk's own method. A skill: the agent follows that skill's method; rules, safety and output format stay Review Desk's. Skills that fetch or post to GitHub/GitLab themselves won't work: the agent has no network.";
+}
+$("#repoSkill").onchange = syncSkillField;
+$("#addRepo").onclick = () => openRepoDialog(null);
+$("#cancelRepo").onclick = () => $("#repoDialog").close();
+$("#repoForm").onsubmit = (e) => {
+  e.preventDefault();
+  const body = Object.fromEntries(new FormData(e.target));
+  if (!body.token) delete body.token;
+  if (body.skill === "__custom") body.skill = (body.skill_custom || "").trim();
+  delete body.skill_custom;
+  guard(async () => {
+    if (editingRepo) await api("PUT", `/api/repos/${editingRepo.id}`, body);
+    else {
+      const { id } = await api("POST", "/api/repos", body);
+      api("POST", `/api/repos/${id}/refresh`).then(load).catch((err) => toast("Refresh: " + err.message, 7000));
+    }
+    $("#repoDialog").close();
+    await load();
+  });
+};
+$("#deleteRepo").onclick = () => {
+  if (!confirm(`Remove ${editingRepo.name} from Review Desk? Its token is deleted from Keychain. Nothing changes in GitLab.`)) return;
+  guard(async () => { await api("DELETE", `/api/repos/${editingRepo.id}`); $("#repoDialog").close(); await load(); });
+};
+
+// ---------- review panel ----------
+let detail = null;
+let descOpen = localStorage.getItem("descOpen") !== "0"; // MR description block in the panel
+document.addEventListener("toggle", (e) => {
+  if (e.target.matches?.("details[data-desc]")) localStorage.setItem("descOpen", (descOpen = e.target.open) ? "1" : "0");
+}, true);
+
+async function showReview(id, quiet = false) {
+  const scroll = $("#detailBody").scrollTop;
+  if (quiet && document.activeElement?.closest?.("#detail textarea")) return; // don't clobber typing
+  detail = await api("GET", `/api/reviews/${id}`);
+  if (!quiet && detail.findings.some((f) => f.posted_url)) {
+    // comments deleted in GitLab lose their "posted" mark, so they can go out again (in either mode)
+    const sync = await api("POST", `/api/reviews/${id}/sync-posted`).catch(() => null);
+    if (sync?.reset) detail = await api("GET", `/api/reviews/${id}`); // the cards themselves show what changed
+  }
+  openReview = id;
+  const { review: r, mr, findings, threads } = detail;
+  $("#detail").classList.remove("hidden");
+  $("#detailTitle").innerHTML = `<b><a href="${esc(mr.url)}" target="_blank">!${mr.iid}</a> ${esc(mr.title)}</b>
+    <div class="muted">${esc(mr.author)} · ${esc(r.backend)} · ${MODE[r.mode] || r.mode} · ${detail.elapsed}s · <code>${esc(r.head_sha.slice(0, 8))}</code>${methodNote(r.result?.agent_run)}</div>`;
+  const res = r.result || {};
+  const desc = (mr.description || "").trim();
+  let html = `<details class="desc" data-desc ${descOpen ? "open" : ""}><summary>MR description</summary>
+    ${desc ? `<div class="summary">${esc(desc)}</div>` : '<p class="muted">No description.</p>'}</details>`;
+  if (r.status === "queued" || r.status === "running") html = `<p>${r.status === "queued" ? "Queued…" : "Agent is working…"}</p>`;
+  else if (r.status === "failed") html = `<p class="badge b-failed">failed</p><div class="log">${esc(r.error)}</div><p class="muted">Logs: ${esc(r.run_dir || "")}</p>`;
+  else {
+    html += `<h3>Verdict: ${esc(VERDICT[res.verdict] || res.verdict)}</h3>`;
+    const summary = res.summary ?? res.summary_en ?? res.summary_ru; // older reviews used *_en / *_ru
+    if (summary) html += `<div class="summary">${esc(summary)}</div>`;
+    if (res.open_threads?.length) html += `<h3>Open threads (waiting for author)</h3><ul class="threads">${res.open_threads.map((t) => `<li>${threadRef(threads[t], t)}</li>`).join("")}</ul>`;
+    if (res.previous_threads?.length) html += `<h3>My earlier comments</h3><ul class="threads">${res.previous_threads.map((p) =>
+      `<li>${threadRef(threads[p.thread_id], p.thread_id)} — <b>${THREAD[p.status] || p.status}</b> — ${esc(p.comment ?? p.comment_ru)}</li>`).join("")}</ul>`;
+    const arch = res.architecture ?? res.architecture_ru;
+    if (arch) html += `<h3>🏗 Architecture</h3><div class="summary">${esc(arch)}</div>`;
+    const live = findings.filter((f) => !f.dropped), dropped = findings.filter((f) => f.dropped);
+    html += `<h3>Findings (${live.length})</h3>` + (live.map(findingCard).join("") || '<p class="muted">none</p>');
+    if (dropped.length) html += `<details><summary>⚪ Dropped after verification (${dropped.length}): tick one to bring it back</summary>${dropped.map(findingCard).join("")}</details>`;
+  }
+  $("#detailBody").innerHTML = html;
+  $("#detailBody").scrollTop = scroll;
+  $("#publishBar").classList.toggle("hidden", r.status !== "done" || !findings.length);
+  updateSelCount();
+}
+
+// which review method ran: built-in, or the repo's skill (and whether the agent really invoked it)
+function methodNote(run) {
+  if (!run) return "";
+  const tools = Object.entries(run.tools || {}).map(([k, v]) => `${k} ×${v}`).join(", ");
+  const tip = esc([run.plugins?.length ? `plugins: ${run.plugins.join(", ")}` : "plugins: none",
+    run.skills?.length ? `skills invoked: ${run.skills.join(", ")}` : "", tools ? `tools: ${tools}` : ""].filter(Boolean).join("\n"));
+  if (!run.skill) return ` · <span title="${tip}">built-in method</span>`;
+  const mark = run.skill_used === true ? "✓" : run.skill_used === false ? '<span class="warn">⚠ not invoked</span>' : "";
+  return ` · <span title="${tip}">skill <code>${esc(run.skill)}</code> ${mark}</span>`;
+}
+
+function threadRef(t, id) {
+  if (!t) return `<code>${esc(id.slice(0, 8))}</code>`;
+  const where = t.file ? `${t.file}${t.line ? ":" + t.line : ""}` : "general";
+  const first = (t.notes[0]?.body || "").slice(0, 90);
+  return `<code>${esc(where)}</code> <span class="muted">«${esc(first)}»</span>`;
+}
+
+function findingCard(f) {
+  const [icon, , cls] = SEV[f.severity];
+  const loc = f.file ? `<code>${esc(f.file)}${f.line ? ":" + f.line : ""}${f.side === "old" ? " (old)" : ""}</code>` : '<span class="muted">whole MR</span>';
+  return `<div class="finding ${f.selected ? "" : "off"}" data-f="${f.id}">
+    <div class="top">
+      <input type="checkbox" data-sel ${f.selected ? "checked" : ""} ${f.posted_url ? "disabled" : ""}>
+      <select data-sev class="${cls}">${Object.entries(SEV).map(([k, [i, n]]) => `<option value="${k}" ${k === f.severity ? "selected" : ""}>${i} ${n}</option>`).join("")}</select>
+      ${loc}
+      <span class="grow"></span>
+      ${f.posted_url ? `<a class="posted" href="${esc(f.posted_url)}" target="_blank">posted ↗</a>` : ""}
+    </div>
+    <div><b>${esc(f.title)}</b></div>
+    ${f.drop_reason ? `<div class="ru"><i>Why dropped / downgraded: ${esc(f.drop_reason)}</i></div>` : ""}
+    <textarea data-body rows="3" ${f.posted_url ? "disabled" : ""}>${esc(f.body_en)}</textarea>
+    ${!f.post_error ? "" : f.post_error.includes("deleted in GitLab") ? `<div class="err">${esc(f.post_error)}</div>`
+      : `<div class="err">Not posted: ${esc(f.post_error)}. Switch to “One message” and publish again.</div>`}
+  </div>`;
+}
+
+// how to publish: "inline" = line comments (+ one comment for findings without a line), "single" = one comment
+let postMode = localStorage.getItem("postMode") === "single" ? "single" : "inline";
+
+function updateSelCount() {
+  $("#postMode").querySelectorAll("[data-post]").forEach((b) => b.classList.toggle("on", b.dataset.post === postMode));
+  if (!detail) return;
+  const sel = detail.findings.filter((f) => f.selected && !f.posted_url);
+  const inl = postMode === "inline" ? sel.filter((f) => f.file && f.line).length : 0;
+  $("#selCount").textContent = postMode === "single" ? `selected: ${sel.length}, in one comment`
+    : `selected: ${sel.length} (${inl} on lines${sel.length - inl ? `, ${sel.length - inl} without a line → one general comment` : ""})`;
+}
+$("#postMode").onclick = (e) => {
+  const b = e.target.closest("[data-post]");
+  if (!b) return;
+  postMode = b.dataset.post;
+  localStorage.setItem("postMode", postMode);
+  updateSelCount();
+};
+
+async function patchFinding(id, patch) {
+  const f = await api("PATCH", `/api/findings/${id}`, patch);
+  const i = detail.findings.findIndex((x) => x.id === id);
+  detail.findings[i] = f;
+  updateSelCount();
+  return f;
+}
+
+$("#detailBody").addEventListener("change", (e) => {
+  const card = e.target.closest("[data-f]");
+  if (!card) return;
+  const id = +card.dataset.f;
+  if (e.target.matches("[data-sel]")) guard(async () => { await patchFinding(id, { selected: e.target.checked }); card.classList.toggle("off", !e.target.checked); });
+  if (e.target.matches("[data-sev]")) guard(() => patchFinding(id, { severity: e.target.value }));
+  if (e.target.matches("[data-body]")) guard(() => patchFinding(id, { body_en: e.target.value }));
+});
+$("#closeDetail").onclick = () => { $("#detail").classList.add("hidden"); openReview = null; detail = null; };
+
+// ---------- publish ----------
+$("#previewBtn").onclick = () => guard(async () => {
+  const ta = document.activeElement;
+  if (ta?.matches?.("[data-body]")) ta.blur(); // flush the edit in progress
+  await new Promise((r) => setTimeout(r, 150));
+  const p = await api("GET", `/api/reviews/${openReview}/preview?mode=${postMode}`);
+  $("#inlineList").innerHTML = p.inline.length
+    ? `<h3>Line comments (${p.inline.length})</h3>` + p.inline.map((i) => `<div class="il"><code>${esc(i.where)}</code><pre>${esc(i.body)}</pre></div>`).join("")
+    : postMode === "single" ? "" : '<p class="muted">No line comments.</p>';
+  $("#generalBody").value = p.general;
+  $("#publishDialog").showModal();
+});
+$("#cancelPublish").onclick = () => $("#publishDialog").close();
+$("#confirmPublish").onclick = () => guard(async () => {
+  $("#confirmPublish").disabled = true;
+  try {
+    const rep = await api("POST", `/api/reviews/${openReview}/publish`, { mode: postMode, general_body: $("#generalBody").value });
+    const bad = rep.inline.filter((i) => i.error).length;
+    $("#publishDialog").close();
+    toast(`Posted: ${rep.inline.length - bad} line comment(s)${bad ? `, ${bad} failed` : ""}${rep.general ? ", general comment" : ""}`, 6000);
+    await showReview(openReview);
+  } finally { $("#confirmPublish").disabled = false; }
+});
+
+// ---------- theme ----------
+const darkNow = () => (document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
+function paintThemeButton() {
+  $("#themeToggle").textContent = darkNow() ? "☀" : "☾";
+  $("#themeToggle").title = darkNow() ? "Switch to light theme" : "Switch to dark theme";
+}
+$("#themeToggle").onclick = () => {
+  const t = darkNow() ? "light" : "dark";
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem("theme", t);
+  paintThemeButton();
+};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paintThemeButton);
+paintThemeButton();
+
+loadSkills().then(() => guard(load));

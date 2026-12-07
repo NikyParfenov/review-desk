@@ -1,0 +1,92 @@
+"""Builds the review prompt and the context files the agent reads. The agent gets data only from here."""
+import json
+from pathlib import Path
+
+CONTEXT_DIR = ".review-desk"  # inside the throwaway worktree
+
+BASE = """You are reviewing merge request !{iid} "{title}" by {author} in {repo}.
+The current directory is a read-only checkout of the MR head ({head_sha}). Context prepared for you:
+- {ctx}/mr.json: title, description, branches, SHAs, and every discussion thread (with ids)
+- {ctx}/diff.patch: full MR diff {base_sha}..{head_sha}
+{extra_files}
+Read code with Read/Grep/Glob or `git show <sha>:<path>`. You have no network and no GitLab access, and you must not try
+to post, approve, resolve, push or check out anything: the human decides what to publish.
+Use subagents freely (e.g. one per area of the diff, one for architecture) to work in parallel.
+
+{mode_task}
+{method}
+## Verify every candidate before reporting it
+Candidates from you or subagents are not conclusions. For each one:
+1. Open the cited code at head. If the code does not show the problem, mark it dropped.
+2. Check the MR description and ALL threads. If they already explain the choice, defer it to another ticket or narrow the
+   scope, drop it or lower severity, and say why in drop_reason.
+3. Dedupe: if an existing thread (anyone's) already covers it, drop it and reference that thread.
+4. Rate severity by real impact: critical = wrong data, security, crash, personal/sensitive data leak; important = bug in a
+   realistic path, missing test for new logic; minor = style, naming, nits.
+Keep dropped candidates in the output with dropped=true so the human can see what was rejected.
+
+## Architecture
+If the diff adds or changes a structural element (module/service, endpoint, DB table/column, background job, queue,
+cache, external or LLM call, data flow, interface between layers, schema, where logic lives), fill architecture:
+does it attach to the right layer or duplicate/bypass an existing mechanism; behaviour with many concurrent users and
+large data (per-request work growing with rows/users, N+1, unbounded memory/caches, blocking calls in async code, shared
+locks, single-worker work); likely bottlenecks or single points of failure and at what load. A risk that needs a change
+from the author also becomes a finding. For a local fix write "Not needed: local fix."
+
+## Output
+- file/line: a line that is part of the MR diff at head (side=new); for removed lines use side=old with the base line.
+  Use file=null, line=null for MR-wide remarks.
+- Write everything in English. body is a ready-to-post comment to the author: "<problem>. → <fix>", markdown allowed.
+- verdict: any non-dropped critical -> request_changes; important -> approve_with_comments; otherwise approve.
+{repo_rules}"""
+
+METHOD = """
+## Review method
+Before reviewing, invoke the `{skill}` skill (Skill tool) and follow its review method: what to look at, how to
+judge it. This prompt still wins where they differ: no network, no GitLab/GitHub, nothing is posted, the context files
+above replace any fetching the skill describes, and the result goes out only in the output format below.
+"""
+
+MODE_TASKS = {
+    "full": "## Task\nFull review of the MR diff.",
+    "follow-up": """## Task: follow-up review
+I already reviewed this MR. Since my last comment the author changed the MR diff; {ctx}/interdiff.patch holds exactly
+those changes (a diff of MR diffs, so rebases add nothing). ONLY the interdiff is in scope for new findings; the full
+diff is context. Also classify each of my earlier threads (i_participate=true in mr.json) in previous_threads as
+fixed (cite file:line), answered, not_addressed or disputed, with your assessment of the author's argument.""",
+    "replies": """## Task: assess replies
+The code has not changed since my last comment, but people replied in my threads ({ctx}/replies.json). For each of my
+threads put an entry in previous_threads (answered / disputed / not_addressed / fixed) with your assessment of the
+reply. Do not do a code review: findings should normally be empty. Verdict: waiting_for_author if any of my threads
+still needs action from the author, else approve_with_comments or approve.""",
+}
+
+
+def write_context(dest: Path, state: dict, diff: str, interdiff: dict[str, str]) -> list[str]:
+    ctx = dest / CONTEXT_DIR
+    ctx.mkdir(parents=True, exist_ok=True)
+    meta = {k: state[k] for k in ("iid", "title", "author", "url", "source_branch", "target_branch", "head_sha",
+                                  "base_sha", "description", "my_last_comment_at", "threads")}
+    (ctx / "mr.json").write_text(json.dumps(meta, indent=1, ensure_ascii=False))
+    (ctx / "diff.patch").write_text(diff)
+    files = []
+    if interdiff:
+        (ctx / "interdiff.patch").write_text("".join(f"===== {p}\n{d}\n" for p, d in interdiff.items()))
+        files.append(f"- {CONTEXT_DIR}/interdiff.patch: what the author changed in the MR diff since my last comment")
+    if state["replies_after_my_last_comment"]:
+        (ctx / "replies.json").write_text(json.dumps(state["replies_after_my_last_comment"], indent=1, ensure_ascii=False))
+        files.append(f"- {CONTEXT_DIR}/replies.json: replies by others in my threads after my last comment")
+    return files
+
+
+def build_prompt(repo: dict, state: dict, extra_files: list[str]) -> str:
+    rules = repo.get("instructions", "").strip()
+    skill = (repo.get("skill") or "").strip()
+    return BASE.format(
+        iid=state["iid"], title=state["title"], author=state["author"], repo=repo["path"],
+        head_sha=state["head_sha"], base_sha=state["base_sha"], ctx=CONTEXT_DIR,
+        extra_files="\n".join(extra_files),
+        mode_task=MODE_TASKS[state["mode"]].format(ctx=CONTEXT_DIR),
+        repo_rules=f"\n## Repository rules\n{rules}\n" if rules else "",
+        method=METHOD.format(skill=skill) if skill else "",
+    )

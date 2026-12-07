@@ -1,0 +1,88 @@
+"""Local bare cache clone per repo. Never touches the user's own working copies.
+
+Agents get a throwaway detached worktree of this clone at the MR head; it is removed after the run.
+"""
+import asyncio
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+from . import config
+
+_locks: dict[int, asyncio.Lock] = {}
+
+
+def _lock(repo_id: int) -> asyncio.Lock:
+    return _locks.setdefault(repo_id, asyncio.Lock())
+
+
+class GitCache:
+    def __init__(self, repo_id: int, clone_url: str, auth_env: dict):
+        self.repo_id = repo_id
+        self.clone_url = clone_url
+        self.auth_env = auth_env
+        self.git_dir = config.REPOS_DIR / f"{repo_id}.git"
+
+    def _git(self, *args, auth=False) -> str:
+        env = None
+        if auth:
+            env = {**os.environ, **self.auth_env, "GIT_TERMINAL_PROMPT": "0"}
+        r = subprocess.run(["git", "--git-dir", str(self.git_dir), *args], capture_output=True, text=True, env=env)
+        if r.returncode:
+            raise RuntimeError(f"git {' '.join(args[:3])}: {r.stderr.strip()[:500]}")
+        return r.stdout
+
+    def _ensure_clone(self):
+        if (self.git_dir / "HEAD").exists():
+            return
+        env = {**os.environ, **self.auth_env, "GIT_TERMINAL_PROMPT": "0"}
+        r = subprocess.run(["git", "clone", "--bare", "--quiet", self.clone_url, str(self.git_dir)],
+                           capture_output=True, text=True, env=env)
+        if r.returncode:
+            shutil.rmtree(self.git_dir, ignore_errors=True)
+            raise RuntimeError(f"git clone failed: {r.stderr.strip()[:500]}")
+
+    def _has(self, sha: str) -> bool:
+        return subprocess.run(["git", "--git-dir", str(self.git_dir), "cat-file", "-e", f"{sha}^{{commit}}"],
+                              capture_output=True).returncode == 0
+
+    def _sync(self, iid: int, target_branch: str, shas: list[str]):
+        self._ensure_clone()
+        self._git("fetch", "--quiet", "origin", f"+refs/merge-requests/{iid}/head:refs/rd/mr/{iid}",
+                  f"+refs/heads/{target_branch}:refs/rd/target/{target_branch}", auth=True)
+        for sha in shas:
+            if sha and not self._has(sha):
+                self._git("fetch", "--quiet", "origin", sha, auth=True)
+
+    async def sync(self, iid: int, target_branch: str, shas: list[str]):
+        async with _lock(self.repo_id):
+            await asyncio.to_thread(self._sync, iid, target_branch, shas)
+
+    def diff(self, base: str, head: str) -> str:
+        return self._git("diff", "--no-color", base, head)
+
+    def file_diffs(self, base: str, head: str) -> dict[str, str]:
+        """{path: diff body} for base..head, hunk line numbers stripped so pure line shifts compare equal."""
+        out, path = {}, None
+        for line in self.diff(base, head).splitlines(True):
+            if line.startswith("diff --git "):
+                path = line.rsplit(" b/", 1)[1].strip()
+                out[path] = ""
+            elif path and not line.startswith("index "):
+                out[path] += re.sub(r"^@@ [^@]* @@", "@@", line)
+        return out
+
+    async def add_worktree(self, sha: str, dest: Path):
+        async with _lock(self.repo_id):
+            await asyncio.to_thread(self._git, "worktree", "add", "--detach", "--force", str(dest), sha)
+
+    async def remove_worktree(self, dest: Path):
+        async with _lock(self.repo_id):
+            def rm():
+                subprocess.run(["git", "--git-dir", str(self.git_dir), "worktree", "remove", "--force", str(dest)],
+                               capture_output=True)
+                shutil.rmtree(dest, ignore_errors=True)
+                subprocess.run(["git", "--git-dir", str(self.git_dir), "worktree", "prune"], capture_output=True)
+            await asyncio.to_thread(rm)

@@ -1,0 +1,59 @@
+# Architecture
+
+## Purpose
+
+How data flows from GitLab to the agent and back, and where the safety boundaries are.
+
+## Data flow
+
+```mermaid
+flowchart LR
+  UI[Browser UI] -->|REST| API[app.py]
+  API --> SVC[service.py]
+  SVC --> GL[providers/gitlab.py] -->|token from Keychain| GitLab[(GitLab API)]
+  SVC --> GC[gitcache.py] -->|fetch MR refs| Clone[(~/.review-desk/repos/ID.git)]
+  SVC -->|context files + prompt| RUN[agents/runner.py]
+  RUN -->|subprocess, read-only| AG[claude -p / codex exec]
+  AG -->|JSON per schema.py| SVC
+  SVC --> DB[(SQLite)]
+```
+
+## Review run
+
+1. Refresh: `GET /user`, MRs with `reviewer_username=me`; per MR `state.mr_state` computes `mode` (see
+   [Glossary](glossary.md)), fetching MR refs into the cache clone. Drafts are listed, not computed.
+   MRs merged in the last 14 days (`MERGED_WINDOW`) get light read-only rows: one `/approvals` call each, no
+   git fetch, versions or discussions. The UI shows the last `merged_days` (3/5/7/14, switch in the header) of them.
+2. Review click → `reviews` row `queued` → asyncio task waits for a slot (`Service.slot`,
+   limit `concurrency`, changeable at runtime from the header).
+3. Recompute state, `no-changes` ends here without an agent. Otherwise: detached worktree at head in
+   `~/.review-desk/runs/<id>/code`, context in `.review-desk/` (mr.json, diff.patch, interdiff.patch, replies.json).
+4. Agent runs, returns JSON; findings stored with `selected = not dropped`. Claude runs in `stream-json`, so the run
+   also records what the agent used (`activity.json`, `result.agent_run`): tool counts, invoked skills, loaded plugins,
+   and whether the repo's review skill was actually invoked.
+   Verdict for full/follow-up is recomputed from live findings. Worktree removed; logs stay in the run dir.
+5. User edits / selects findings, picks one post mode for the review → preview → publish. "Line comments": findings
+   with file+line become discussions positioned on the **reviewed** MR version (matched by head SHA), the rest go into
+   one note. "One message": all findings in one note, `file:line` as text. Posted ones are not reposted. Opening a
+   review panel calls `sync-posted` (one discussions read): findings whose note no longer exists in GitLab lose
+   `posted_url` and can be published again in either mode.
+
+## Agent boundary
+
+| Rule | Claude Code | Codex |
+|---|---|---|
+| Can't write | `--permission-mode dontAsk`, allowlist only, deny Edit/Write | `--sandbox read-only` |
+| No network | Bash sandbox, `allowedDomains: []`; deny curl/wget/glab/gh/WebFetch | read-only sandbox has no network |
+| No tokens | env scrubbed of `*TOKEN*`, `GITLAB_*`, `GLAB_*`, ... | same |
+| Tools kept | Read/Grep/Glob, `git show/diff/log/blame`, **Agent (subagents)**, **Skill** | shell inside sandbox |
+| MCP | only `claude.mcp_config` (`--strict-mcp-config`) | only `codex.config_overrides` |
+| Settings from the MR code | ignored: `--setting-sources user` (no hooks, plugins, env or skills from the MR's `.claude/`) | not verified yet (Codex project config in the worktree) |
+| Plugins | all off via `enabledPlugins` in the run's `--settings`, except `claude.review_plugins` and the review skill's plugin | n/a |
+| Method | built-in prompt, or a skill picked per MR (default from the repo): "invoke skill X, our rules and output win" | same text, use not detected |
+
+Verified by a live run: Write, `curl`, `glab` denied; `git show`, Read allowed.
+
+## Related
+
+- [Project](project.md)
+- [Decisions](decisions.md)
