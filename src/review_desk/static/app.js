@@ -126,7 +126,7 @@ function repoCard({ repo, mrs, has_token, refreshing }) {
     </div>
     <div class="repo-body">
     ${shown.length ? `<div class="scroll"><table class="mrs">
-      <colgroup><col><col class="c-author"><col class="c-date"><col class="c-date"><col class="c-status"><col class="c-appr"><col class="c-verdict"><col><col class="c-actions"></colgroup>
+      <colgroup><col><col class="c-author"><col class="c-date"><col class="c-date"><col class="c-status"><col class="c-appr"><col class="c-verdict"><col class="c-comments"><col class="c-actions"></colgroup>
       <tr><th>MR</th><th>Author</th><th>Created</th><th>Merged</th><th>Status</th><th>Approved</th><th>Verdict</th><th>Comments</th><th></th></tr>
       ${sortMrs(shown).map((m) => row(repo, m)).join("")}
     </table></div>` : '<p class="muted" style="padding:0 14px">No MRs where you are a reviewer (or the list has not been refreshed yet).</p>'}
@@ -197,7 +197,7 @@ function row(repo, m) {
   const merged = m.mode === "merged";
   const err = m.mode === "error" ? ` title="${esc(m.error)}"` : "";
   return `<tr class="${m.draft ? "draft" : ""} ${merged ? "merged" : ""}">
-    <td title="${esc(m.description_preview ? `${m.title}\n\n${m.description_preview}` : m.title)}"><a href="${esc(m.url)}" target="_blank">!${m.iid}</a> ${esc(m.title)}</td>
+    <td class="mr" title="${esc(m.description_preview ? `${m.title}\n\n${m.description_preview}` : m.title)}"><div class="mr-title"><a href="${esc(m.url)}" target="_blank">!${m.iid}</a> ${esc(m.title)}</div></td>
     <td>${esc(m.author)}</td>
     <td>${day(m.created_at)}</td>
     <td>${merged ? day(m.merged_at) : ""}</td>

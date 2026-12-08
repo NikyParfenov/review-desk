@@ -127,10 +127,10 @@ table.mrs { table-layout: fixed; min-width: 1360px; }
 td.actions .act { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 td.actions select, td.actions button { flex: none; }
 td.actions select.skill { flex: 0 1 150px; min-width: 0; text-overflow: ellipsis; }
-table.mrs td:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* long titles wrap to two lines, the rest is on hover */
+table.mrs td.mr .mr-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 col.c-author { width: 120px; } col.c-date { width: 100px; } col.c-status { width: 125px; }
-col.c-appr { width: 135px; } col.c-verdict { width: 125px; } col.c-actions { width: 300px; }
-/* MR and Comments have no width: they share what is left, so a wide screen no longer goes all to the MR title */
+col.c-appr { width: 135px; } col.c-verdict { width: 125px; } col.c-comments { width: 175px; } col.c-actions { width: 300px; }
 td.comments { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* repo head is always one line: long names are cut, badges and buttons keep their place */
