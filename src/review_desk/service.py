@@ -332,7 +332,8 @@ class Service:
                 url = await (gl.post_thread if thread else gl.post_note)(review["iid"], body)
                 for f in general:
                     self.store.update_finding(f["id"], {"posted_url": url, "post_error": None})
-                if self._verdict_header(review_id):
+                header = self._verdict_header(review_id)
+                if header and header.split("\n\n", 1)[0] in body:  # not if the user cut it from the text
                     self.store.set_review(review_id, verdict_url=url)
                 report["general"] = url
             await self._refresh_mr(repo, gl, review["iid"])
@@ -340,18 +341,19 @@ class Service:
 
     async def _refresh_mr(self, repo: dict, gl: GitLab, iid: int):
         """Read one MR's status again (after posting: New -> No changes). Best effort: the comments are out already."""
-        old = self.store.mr(repo["id"], iid) or {}
+        if (self.store.mr(repo["id"], iid) or {}).get("mode") == "merged":
+            return  # mr_state reads open MRs only: it would turn a merged row back into an open one
         try:
             state = await mr_state(gl, self.git(repo, gl), iid, await gl.me())
         except Exception:
             return
-        if old.get("draft") or state.get("draft"):
+        if state.get("draft"):
             state["mode"] = "draft"  # as refresh_repo lists drafts: reviewed by hand only
         self.store.put_mr(repo["id"], state)
 
     async def sync_posted(self, review_id: int) -> int:
         """Forget 'posted' for findings whose GitLab comment was deleted, so they can be published again in either mode.
-        One discussions call; nothing is posted. Returns how many findings were reset."""
+        One discussions call; nothing is posted. Returns how many findings (and the verdict) were reset."""
         review = self.store.review(review_id)
         if not review:
             raise ServiceError("review not found")
@@ -360,14 +362,15 @@ class Service:
             return 0
         async with self.provider(self.repo(review["repo_id"])) as gl:
             alive = {str(n.get("id")) for d in await gl.discussions(review["iid"]) for n in d["notes"]}
-        if review.get("verdict_url") and review["verdict_url"].rpartition("#note_")[2] not in alive:
+        verdict_gone = bool(review.get("verdict_url")) and review["verdict_url"].rpartition("#note_")[2] not in alive
+        if verdict_gone:
             self.store.set_review(review_id, verdict_url="")
         gone = [f for f in posted if f["posted_url"].rpartition("#note_")[2] not in alive]
         for f in gone:
             self.store.update_finding(f["id"], {"posted_url": None,
                                                 "post_error": "The comment was deleted in GitLab: it goes out again with "
                                                               "the next publish unless you untick it."})
-        return len(gone)
+        return len(gone) + verdict_gone
 
     async def approve(self, repo_id: int, iid: int, undo: bool = False):
         repo = self.repo(repo_id)

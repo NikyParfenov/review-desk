@@ -397,7 +397,7 @@ async def test_deleted_comment_is_detected_and_can_be_posted_again(env):
     posted.clear()
     await svc.publish(rid, "single")
     assert posted == []  # posted ones are skipped...
-    assert await svc.sync_posted(rid) == 1  # ...until GitLab no longer has the comment
+    assert await svc.sync_posted(rid) == 2  # ...until GitLab no longer has the comment (the finding and the verdict)
     f = store.finding(fid)
     assert f["posted_url"] is None and "deleted" in f["post_error"]
     await svc.publish(rid, "single")
@@ -992,7 +992,7 @@ async def test_verdict_alone_is_published_once_and_reset_when_deleted(env):
     await svc.publish(rid, "inline")
     assert posted == []
     # the note was deleted in GitLab (fake discussions don't contain note 102): it can go out again
-    await svc.sync_posted(rid)
+    assert await svc.sync_posted(rid) == 1  # counted, so the UI reloads the table's Posted mark
     assert store.review(rid)["verdict_url"] == ""
     assert svc.preview(rid, "single")["general"].startswith("✅")
 
@@ -1010,3 +1010,43 @@ async def test_verdict_is_not_repeated_with_later_findings(env):
     await svc.publish(rid, "single")
     store.update_finding(later, {"selected": 1})
     assert svc.preview(rid, "single")["general"] == "🟡 **Minor**\n- Later."
+
+
+async def test_publish_on_a_merged_mr_keeps_it_merged(env, monkeypatch):
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    await svc.refresh_repo(rid)
+
+    async def open_state(gl, git, iid, me, with_context=False):  # what mr_state makes of any MR: never "merged"
+        return {**store.mr(rid, 7), "iid": iid, "mode": "full", "merged_at": None}
+
+    monkeypatch.setattr(service_mod, "mr_state", open_state)
+    review = store.add_review(rid, 5, env["head2"], "full", "claude")
+    store.set_review(review, status="done", result=json.dumps({"verdict": "approve", "summary": "Late note."}))
+    await svc.publish(review, "single")
+    m = store.mr(rid, 5)
+    assert m["mode"] == "merged" and m["merged_at"]
+
+
+async def test_undrafted_mr_leaves_draft_mode_after_publish(env, monkeypatch):
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    await svc.refresh_repo(rid)
+    store.put_mr(rid, {**store.mr(rid, 7), "draft": True, "mode": "draft"})  # what we saw at the last Refresh
+    review = store.add_review(rid, 7, env["head2"], "full", "claude")
+    store.set_review(review, status="done", result=json.dumps({"verdict": "approve", "summary": "S."}))
+    real = service_mod.mr_state
+
+    async def undrafted(gl, git, iid, me, with_context=False):
+        return {**await real(gl, git, iid, me, with_context), "draft": False, "mode": "full"}
+
+    monkeypatch.setattr(service_mod, "mr_state", undrafted)
+    await svc.publish(review, "single")
+    assert store.mr(rid, 7)["mode"] == "full"  # GitLab's fresh flag wins
+
+
+async def test_verdict_removed_from_the_text_is_not_marked_posted(env):
+    svc, store = env["svc"], env["store"]
+    rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
+    store.set_review(rid, status="done", result=json.dumps({"verdict": "approve", "summary": "S."}))
+    await svc.publish(rid, "single", general_override="Just a note, no verdict.")
+    assert store.review(rid)["verdict_url"] == ""
+    assert svc.preview(rid, "single")["general"].startswith("✅")

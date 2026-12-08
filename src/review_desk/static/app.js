@@ -417,8 +417,8 @@ async function showReview(id, quiet = false) {
   const scroll = $("#detailBody").scrollTop;
   if (quiet && document.activeElement?.closest?.("#detail textarea")) return; // don't clobber typing
   detail = await api("GET", `/api/reviews/${id}`);
-  if (!quiet && detail.findings.some((f) => f.posted_url)) {
-    // comments deleted in GitLab lose their "posted" mark, so they can go out again (in either mode)
+  if (!quiet && (detail.review.verdict_url || detail.findings.some((f) => f.posted_url))) {
+    // comments deleted in GitLab (the verdict's too) lose their "posted" mark, so they can go out again (either mode)
     const sync = await api("POST", `/api/reviews/${id}/sync-posted`).catch(() => null);
     if (sync?.reset) { // comments deleted in GitLab: the cards show it, and the table's Posted mark may go
       detail = await api("GET", `/api/reviews/${id}`);
@@ -534,7 +534,8 @@ function updateSelCount() {
   }
   const v = verdict ? "verdict + " : "";
   $("#selCount").textContent = postMode === "single" ? `selected: ${sel.length}, ${v}all in one comment`
-    : `selected: ${sel.length} (${inl} on lines${sel.length - inl || verdict ? `, ${v}${sel.length - inl} without a line → one general comment` : ""})`;
+    : `selected: ${sel.length} (${inl} on lines${sel.length - inl ? `, ${v}${sel.length - inl} without a line → one general comment`
+      : verdict ? ", verdict → general comment" : ""})`;
 }
 $("#postMode").onclick = (e) => {
   const b = e.target.closest("[data-post]");

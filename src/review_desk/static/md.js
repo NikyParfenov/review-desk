@@ -15,27 +15,32 @@ const md = (() => {
       : base.replace(/\/?$/, "/") + url;
   }
 
-  function inline(raw, base) {
-    const keep = [];
+  // Code spans and links are held as \u0000N\u0000 placeholders while the rest is escaped. Nested calls (link text)
+  // share the outer `keep`, and only the outermost call puts the pieces back, nested ones included.
+  function inline(raw, base, keep = null) {
+    const top = !keep;
+    keep = keep || [];
     const hold = (html) => `\u0000${keep.push(html) - 1}\u0000`;
     let s = raw
       .replace(/`([^`\n]+)`/g, (_, c) => hold(`<code>${esc(c)}</code>`))
-      .replace(/!\[([^\]\n]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (m, alt, u) => {
+      .replace(/!\[([^\]\n]*)\]\(([^)\s\u0000]+)(?:\s+"[^"]*")?\)/g, (m, alt, u) => {
         const h = href(u, base);
         return h ? hold(`<a href="${esc(h)}" target="_blank" rel="noopener">🖼 ${esc(alt || "image")}</a>`) : m;
       })
-      .replace(/\[([^\]\n]+)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g, (m, text, u) => {
+      .replace(/\[([^\]\n]+)\]\(([^)\s\u0000]+)(?:\s+"[^"]*")?\)/g, (m, text, u) => {
         const h = href(u, base);
-        return h ? hold(`<a href="${esc(h)}" target="_blank" rel="noopener">${inline(text, base)}</a>`) : m;
+        return h ? hold(`<a href="${esc(h)}" target="_blank" rel="noopener">${inline(text, base, keep)}</a>`) : m;
       })
-      .replace(/https?:\/\/[^\s<>()]+[^\s<>().,;:!?'"]/g, (u) => hold(`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`));
+      .replace(/https?:\/\/[^\s<>()\u0000]+[^\s<>().,;:!?'"\u0000]/g, (u) => hold(`<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>`));
     s = esc(s)
       .replace(/\*\*(?=\S)(.+?)\*\*/g, "<strong>$1</strong>")
       .replace(/(^|[^\w])__(?=\S)(.+?)__(?![\w])/g, "$1<strong>$2</strong>")
       .replace(/~~(?=\S)(.+?)~~/g, "<del>$1</del>")
       .replace(/(^|[^\w*])\*(?=[^\s*])(.+?)\*(?![\w*])/g, "$1<em>$2</em>")
       .replace(/(^|[^\w])_(?=\S)(.+?)_(?![\w])/g, "$1<em>$2</em>");
-    return s.replace(/\u0000(\d+)\u0000/g, (_, i) => keep[+i]);
+    if (!top) return s;
+    while (/\u0000\d+\u0000/.test(s)) s = s.replace(/\u0000(\d+)\u0000/g, (_, i) => keep[+i] ?? "");
+    return s;
   }
 
   const LIST = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
@@ -102,6 +107,7 @@ const md = (() => {
   }
 
   // text: the description; base: the GitLab project URL, for relative links and uploads
-  return (text, base = "") => blocks(String(text ?? "").replace(/\r\n?/g, "\n").split("\n"), base);
+  // NUL is stripped first: it marks the placeholders
+  return (text, base = "") => blocks(String(text ?? "").replace(/\u0000/g, "").replace(/\r\n?/g, "\n").split("\n"), base);
 })();
 if (typeof module !== "undefined") module.exports = md;
