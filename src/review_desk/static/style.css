@@ -183,3 +183,4 @@ fieldset.jira legend { font-size: 13px; color: var(--muted); padding: 0 4px; }
 .repo-defaults .muted { font-size: 12px; }
 .repo-defaults select.skill { max-width: 170px; text-overflow: ellipsis; }
 table.mrs td.mr .mr-title.more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
+h3 .badge.verdict { font-size: 13px; padding: 2px 10px; vertical-align: 1px; }

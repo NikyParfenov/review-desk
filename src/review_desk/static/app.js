@@ -127,7 +127,7 @@ function repoCard({ repo, mrs, has_token, refreshing }) {
     <div class="repo-body">
     ${shown.length ? `<div class="scroll"><table class="mrs">
       <colgroup><col><col class="c-author"><col class="c-date"><col class="c-date"><col class="c-status"><col class="c-appr"><col class="c-verdict"><col class="c-comments"><col class="c-actions"></colgroup>
-      <tr><th>MR</th><th>Author</th><th>Created</th><th>Merged</th><th>Status</th><th>Approved</th><th>Verdict</th><th>Comments</th><th></th></tr>
+      <tr><th>Merge request</th><th>Author</th><th>Created</th><th>Merged</th><th>Status</th><th>Approved</th><th>Verdict</th><th>Comments</th><th></th></tr>
       ${sortMrs(shown).map((m) => row(repo, m)).join("")}
     </table></div>` : '<p class="muted" style="padding:0 14px">No MRs where you are a reviewer (or the list has not been refreshed yet).</p>'}
     </div>
@@ -429,7 +429,7 @@ async function showReview(id, quiet = false) {
   if (r.status === "queued" || r.status === "running") html = `<p>${r.status === "queued" ? "Queued…" : "Agent is working…"}</p>`;
   else if (r.status === "failed") html = `<p class="badge b-failed">failed</p><div class="log">${esc(r.error)}</div><p class="muted">Logs: ${esc(r.run_dir || "")}</p>`;
   else {
-    html += `<h3>Verdict: ${esc(VERDICT[res.verdict] || res.verdict)}</h3>`;
+    html += `<h3>Verdict: <span class="badge verdict ${VERDICT_CLS[res.verdict] || ""}">${esc(VERDICT[res.verdict] || res.verdict)}</span></h3>`;
     const summary = res.summary ?? res.summary_en ?? res.summary_ru; // older reviews used *_en / *_ru
     if (summary) html += `<div class="summary">${esc(summary)}</div>`;
     if (res.open_threads?.length) html += `<h3>Open threads (waiting for author)</h3><ul class="threads">${res.open_threads.map((t) => `<li>${threadRef(threads[t], t)}</li>`).join("")}</ul>`;
