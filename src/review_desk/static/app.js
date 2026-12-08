@@ -95,7 +95,7 @@ function commentsCell(m) {
   const c = r.counts || {};
   const n = (c.critical ?? 0) + (c.important ?? 0) + (c.minor ?? 0);
   const counts = n ? `<span class="counts"><span class="sev-c">🔴 ${c.critical ?? 0}</span><span class="sev-i">🟠 ${c.important ?? 0}</span><span class="sev-m">🟡 ${c.minor ?? 0}</span></span> ` : "";
-  return `<div class="cmts">${counts}<button class="small" data-open="${r.id}" title="Open the review: ${n} comment${n === 1 ? "" : "s"}">Open</button></div>`;
+  return `<div class="cmts">${counts}<button class="small ${r.posted ? "posted" : ""}" data-open="${r.id}" title="${r.posted ? `Posted to GitLab: ${r.posted} of ${n} comment${n === 1 ? "" : "s"}` : `Open the review: ${n} comment${n === 1 ? "" : "s"}, nothing posted yet`}">${r.posted ? "Posted" : "Open"}</button></div>`;
 }
 
 // collapsed repo cards and project groups, remembered across reloads

@@ -358,11 +358,12 @@ class Service:
                     # nothing left to do about a failed run once the MR is merged: show the last finished one
                     r = self.store.latest_done_review(repo["id"], m["iid"])
                 if r:
-                    counts = {s: 0 for s in SEVERITIES}
+                    counts, posted = {s: 0 for s in SEVERITIES}, 0
                     for f in self.store.findings(r["id"]):
                         if not f["dropped"]:
                             counts[f["severity"]] += 1
-                    r = {**r, "counts": counts, "stale": bool(m.get("head_sha")) and r["head_sha"] != m.get("head_sha")}
+                        posted += bool(f.get("posted_url"))
+                    r = {**r, "counts": counts, "posted": posted, "stale": bool(m.get("head_sha")) and r["head_sha"] != m.get("head_sha")}
                 desc = (m.get("description") or "").strip()
                 mrs.append({**{k: v for k, v in m.items() if k not in ("threads", "description")},
                             "description_preview": desc[:600] + ("…" if len(desc) > 600 else ""), "review": r})

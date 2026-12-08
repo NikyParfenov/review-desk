@@ -876,3 +876,18 @@ async def test_repo_review_defaults_can_be_patched_alone(env):
         assert env["store"].repo(rid)["base_url"] == before["base_url"]
         r = await c.patch("/api/repos/999/defaults", json={"backend": "claude"}, headers={"Origin": "http://127.0.0.1:8765"})
         assert r.status_code == 404
+
+
+async def test_overview_counts_posted_comments(env):
+    """The table marks a review whose comments went to GitLab, without opening it."""
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    await svc.refresh_repo(rid)
+    review = store.add_review(rid, 7, env["head2"], "full", "claude")
+    store.set_review(review, status="done", result="{}")
+    store.add_findings(review, [
+        {"severity": "minor", "file": None, "line": None, "side": "new", "title": "a", "body": "a", "dropped": False},
+        {"severity": "minor", "file": None, "line": None, "side": "new", "title": "b", "body": "b", "dropped": False}])
+    assert _row(svc, rid, 7)["review"]["posted"] == 0
+    first = store.findings(review)[0]["id"]
+    store.update_finding(first, {"posted_url": "https://gl/grp/x/-/merge_requests/7#note_1"})
+    assert _row(svc, rid, 7)["review"]["posted"] == 1
