@@ -414,7 +414,7 @@ async function showReview(id, quiet = false) {
     const sync = await api("POST", `/api/reviews/${id}/sync-posted`).catch(() => null);
     if (sync?.reset) { // comments deleted in GitLab: the cards show it, and the table's Posted mark may go
       detail = await api("GET", `/api/reviews/${id}`);
-      load();
+      load().catch(() => {}); // the next poll retries
     }
   }
   openReview = id;
