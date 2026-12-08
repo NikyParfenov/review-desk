@@ -246,9 +246,9 @@ function repoDefaults(repo) {
   const agent = avail.length > 1
     ? `<select class="small" data-repo-backend="${repo.id}" title="Default agent for this repository">${avail.map((b) =>
         `<option value="${b}" ${b === backend ? "selected" : ""}>${BACKEND_NAME[b]}</option>`).join("")}</select>`
-    : "";
+    : `<span class="muted" title="The only agent installed">${BACKEND_NAME[backend]}</span>`; // as in the MR rows
   const method = `<select class="small skill" data-repo-skill="${repo.id}" data-for="${backend}" title="Default review method for ${BACKEND_NAME[backend]} in this repository">${skillOptions(repo[SKILL_FIELD[backend]] || "", backend)}</select>`;
-  return `<span class="repo-defaults" title="Defaults for new reviews"><span class="muted">Default</span>${agent}${method}</span>`;
+  return `<span class="repo-defaults" title="Defaults for new reviews"><span class="muted">Default:</span>${agent}${method}</span>`;
 }
 
 document.addEventListener("change", (e) => {
