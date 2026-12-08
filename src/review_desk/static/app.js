@@ -438,8 +438,10 @@ $("#deleteRepo").onclick = () => {
 // ---------- review panel ----------
 let detail = null;
 let descOpen = localStorage.getItem("descOpen") !== "0"; // MR description block in the panel
+let droppedOpen = false; // "Dropped after verification" list: stays as you left it while you tick findings
 document.addEventListener("toggle", (e) => {
   if (e.target.matches?.("details[data-desc]")) localStorage.setItem("descOpen", (descOpen = e.target.open) ? "1" : "0");
+  if (e.target.matches?.("details[data-dropped]")) droppedOpen = e.target.open; // survives the panel's re-renders
 }, true);
 
 async function showReview(id, quiet = false) {
@@ -480,7 +482,7 @@ async function showReview(id, quiet = false) {
     html += ticketBlocks(res);
     const live = findings.filter((f) => !f.dropped), dropped = findings.filter((f) => f.dropped);
     html += `<h3>Findings (${live.length})</h3>` + (live.map(findingCard).join("") || '<p class="muted">none</p>');
-    if (dropped.length) html += `<details><summary>⚪ Dropped after verification (${dropped.length}): tick one to bring it back</summary>${dropped.map(findingCard).join("")}</details>`;
+    if (dropped.length) html += `<details data-dropped ${droppedOpen ? "open" : ""}><summary>⚪ Dropped after verification (${dropped.length}): tick one to bring it back</summary>${dropped.map(findingCard).join("")}</details>`;
   }
   $("#detailBody").innerHTML = html;
   $("#detailBody").scrollTop = scroll;

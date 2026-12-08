@@ -18,6 +18,10 @@ def _lock(repo_id: int) -> asyncio.Lock:
     return _locks.setdefault(repo_id, asyncio.Lock())
 
 
+GIT_TIMEOUT_SEC = 300  # one git command (a fetch over the network included); a hung one is killed
+CLONE_TIMEOUT_SEC = 1800  # the first clone of a big repo
+
+
 class GitCache:
     def __init__(self, repo_id: int, clone_url: str, auth_env: dict):
         self.repo_id = repo_id
@@ -29,7 +33,8 @@ class GitCache:
         env = None
         if auth:
             env = {**os.environ, **self.auth_env, "GIT_TERMINAL_PROMPT": "0"}
-        r = subprocess.run(["git", "--git-dir", str(self.git_dir), *args], capture_output=True, text=True, env=env)
+        r = subprocess.run(["git", "--git-dir", str(self.git_dir), *args], capture_output=True, text=True, env=env,
+                           timeout=GIT_TIMEOUT_SEC)
         if r.returncode:
             raise RuntimeError(f"git {' '.join(args[:3])}: {r.stderr.strip()[:500]}")
         return r.stdout
@@ -39,14 +44,14 @@ class GitCache:
             return
         env = {**os.environ, **self.auth_env, "GIT_TERMINAL_PROMPT": "0"}
         r = subprocess.run(["git", "clone", "--bare", "--quiet", self.clone_url, str(self.git_dir)],
-                           capture_output=True, text=True, env=env)
+                           capture_output=True, text=True, env=env, timeout=CLONE_TIMEOUT_SEC)
         if r.returncode:
             shutil.rmtree(self.git_dir, ignore_errors=True)
             raise RuntimeError(f"git clone failed: {r.stderr.strip()[:500]}")
 
     def _has(self, sha: str) -> bool:
         return subprocess.run(["git", "--git-dir", str(self.git_dir), "cat-file", "-e", f"{sha}^{{commit}}"],
-                              capture_output=True).returncode == 0
+                              capture_output=True, timeout=GIT_TIMEOUT_SEC).returncode == 0
 
     def _sync(self, iid: int, target_branch: str, shas: list[str]):
         self._ensure_clone()
@@ -96,7 +101,8 @@ class GitCache:
         async with _lock(self.repo_id):
             def rm():
                 subprocess.run(["git", "--git-dir", str(self.git_dir), "worktree", "remove", "--force", str(dest)],
-                               capture_output=True)
+                               capture_output=True, timeout=GIT_TIMEOUT_SEC)
                 shutil.rmtree(dest, ignore_errors=True)
-                subprocess.run(["git", "--git-dir", str(self.git_dir), "worktree", "prune"], capture_output=True)
+                subprocess.run(["git", "--git-dir", str(self.git_dir), "worktree", "prune"], capture_output=True,
+                               timeout=GIT_TIMEOUT_SEC)
             await asyncio.to_thread(rm)

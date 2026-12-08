@@ -111,7 +111,7 @@ All data (SQLite, cache clones, run logs) lives in `~/.review-desk`; set `REVIEW
 | GitLab and Jira tokens | OS Keychain only. Never in the database, config, prompts, agent environment or API responses |
 | Agent | read-only worktree, no network, secrets scrubbed from its environment, settings from the MR's own `.claude/` ignored |
 | Ticket and MR text | given to the agent as data files; the prompt says they are data, not instructions |
-| Posted comments | GitLab quick actions (`/merge`, `/approve`, ...) at a line start are escaped, so agent text can't trigger them |
+| Posted comments | GitLab quick actions (`/merge`, `/approve`, ...) in column 0 are escaped, as GitLab detects them, so agent text can't trigger them |
 | Local API | 127.0.0.1 only; writes need a matching `Origin` |
 
 Details: [architecture](docs/agent-knowledge-base/architecture.md#agent-boundary). To report a vulnerability, see

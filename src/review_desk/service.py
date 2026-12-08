@@ -417,8 +417,10 @@ class Service:
         if old is None or old.get("mode") == "merged":
             return  # dropped by a refresh (closed, not my review): stays dropped; mr_state would reopen a merged row
         try:  # the comments are out already: a slow GitLab or git fetch must not hold the publish response
-            state = await asyncio.wait_for(mr_state(gl, self.git(repo, gl), iid, await gl.me()),
-                                           REFRESH_AFTER_PUBLISH_SEC)
+            async def read():
+                return await mr_state(gl, self.git(repo, gl), iid, await gl.me())
+
+            state = await asyncio.wait_for(read(), REFRESH_AFTER_PUBLISH_SEC)
         except Exception:
             return
         if state.get("draft"):
@@ -432,7 +434,8 @@ class Service:
         f = self.store.finding(finding_id)
         review = self.store.review(f["review_id"]) if f else None
         res = (review or {}).get("result") or {}
-        if review and review["mode"] != "replies" and res.get("verdict") in VERDICT_LINE:
+        # once posted, the verdict stays: the panel keeps matching the note in GitLab
+        if review and review["mode"] != "replies" and res.get("verdict") in VERDICT_LINE and not review["verdict_url"]:
             live = {x["severity"] for x in self.store.findings(review["id"]) if x["selected"] or x["posted_url"]}
             verdict = "request_changes" if live & {"critical", "important"} else "approve"
             if verdict != res["verdict"]:
@@ -491,7 +494,7 @@ class Service:
                 if r:
                     counts, posted = {s: 0 for s in SEVERITIES}, 0
                     for f in self.store.findings(r["id"]):
-                        if not f["dropped"]:
+                        if f["selected"] or f["posted_url"]:  # as the verdict counts: what is (to be) posted
                             counts[f["severity"]] += 1
                         posted += bool(f.get("posted_url"))
                     r = {**r, "counts": counts, "posted": posted, "stale": bool(m.get("head_sha")) and r["head_sha"] != m.get("head_sha")}

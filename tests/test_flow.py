@@ -1115,9 +1115,9 @@ async def test_gitlab_quick_actions_in_posted_text_are_neutralised(env):
     bodies = [b["body"] for p, b in posted if "body" in b]
     assert len(bodies) == 2
     for body in bodies:
-        assert not any(line.lstrip().startswith("/") for line in body.splitlines())
+        assert not any(line.startswith("/") for line in body.splitlines())  # GitLab: column 0 only
     general = next(b for b in bodies if "Fine." in b)
-    assert "\\/merge" in general and "  \\/approve" in general and "\\/label ~x" in general
+    assert "\\/merge" in general and "\n  /approve" in general and "\\/label ~x" in general  # indented: not a command
     assert "\n\\/keep in code\n" in general  # code blocks too: no guessing where GitLab sees one
     assert "\\/close" in next(b for b in bodies if b is not general)
 
@@ -1225,3 +1225,78 @@ async def test_auto_refresh_endpoint(env, monkeypatch):
         ov = (await c.get("/api/overview")).json()
         assert ov["auto_refresh_min"] == 15 and ov["repos"][0]["refreshed_at"]
         assert (await c.post("/api/refresh-auto", headers={"Origin": "https://evil.example"})).status_code == 403
+
+
+def test_no_quick_actions_matches_gitlab_rule():
+    """GitLab runs a command only with '/' in column 0, after deleting every \\r. Indented lines (code comments,
+    suggestions) are left alone."""
+    from review_desk.providers.gitlab import no_quick_actions
+    assert no_quick_actions("ok\n/merge\n/approve now") == "ok\n\\/merge\n\\/approve now"
+    assert no_quick_actions("a\r/merge") == "a/merge"  # GitLab sees "a/merge": not a command
+    assert no_quick_actions("x\r\n\r/merge") == "x\n\\/merge"  # \r dropped as GitLab does, then escaped
+    code = "```js\n    // keep this comment\n  /* block */\n```\n```suggestion\n    // fixed\n```"
+    assert no_quick_actions(code) == code
+
+
+async def test_counts_follow_what_will_be_posted(env):
+    """Table counts use the same findings as the verdict: selected or already posted."""
+    svc, store = env["svc"], env["store"]
+    await svc.refresh_repo(env["repo_id"])
+    rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
+    store.set_review(rid, status="done", result=json.dumps({"verdict": "request_changes", "summary": "S."}))
+    store.add_findings(rid, [
+        {"severity": "important", "file": None, "line": None, "side": "new", "title": "t", "body": "Imp.", "dropped": False},
+        {"severity": "critical", "file": None, "line": None, "side": "new", "title": "t", "body": "Crit.", "dropped": True}])
+    imp, crit = [next(f["id"] for f in store.findings(rid) if f["body_en"] == b) for b in ("Imp.", "Crit.")]
+    row = lambda: next(m for m in svc.overview()[0]["mrs"] if m["iid"] == 7)["review"]
+    assert row()["counts"] == {"critical": 0, "important": 1, "minor": 0}
+    svc.patch_finding(imp, {"selected": 0})
+    assert row()["counts"]["important"] == 0 and row()["result"]["verdict"] == "approve"
+    svc.patch_finding(crit, {"selected": 1})
+    assert row()["counts"]["critical"] == 1 and row()["result"]["verdict"] == "request_changes"
+
+
+async def test_verdict_stays_once_posted(env):
+    """After the verdict went to GitLab, edits don't change it: the panel keeps matching the posted note."""
+    svc, store = env["svc"], env["store"]
+    rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
+    store.set_review(rid, status="done", result=json.dumps({"verdict": "request_changes", "summary": "S."}))
+    store.add_findings(rid, [{"severity": "important", "file": None, "line": None, "side": "new", "title": "t",
+                              "body": "Imp.", "dropped": False}])
+    await svc.publish(rid, "single")
+    assert store.review(rid)["verdict_url"]
+    svc.patch_finding(store.findings(rid)[0]["id"], {"severity": "minor"})
+    assert store.review(rid)["result"]["verdict"] == "request_changes"
+
+
+async def test_status_refresh_timeout_covers_the_user_call(env, monkeypatch):
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    await svc.refresh_repo(rid)
+    review = store.add_review(rid, 7, env["head2"], "full", "claude")
+    store.set_review(review, status="done", result=json.dumps({"verdict": "approve", "summary": "S."}))
+
+    async def stall(self):
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(service_mod, "REFRESH_AFTER_PUBLISH_SEC", 0.05)
+    monkeypatch.setattr(service_mod.GitLab, "me", stall)  # publish itself never needs it
+    report = await asyncio.wait_for(svc.publish(review, "single"), 5)
+    assert report["general"]
+
+
+def test_git_commands_have_a_timeout(tmp_path, monkeypatch):
+    """A hung git (network fetch) is killed, not left running after the caller gave up."""
+    from review_desk import gitcache
+    seen = []
+    real = gitcache.subprocess.run
+
+    def spy(*a, **k):
+        seen.append(k.get("timeout"))
+        return real(*a, **k)
+
+    monkeypatch.setattr(gitcache.subprocess, "run", spy)
+    monkeypatch.setattr(gitcache.config, "REPOS_DIR", tmp_path / "repos")  # never the real ~/.review-desk
+    g = gitcache.GitCache(1, str(tmp_path / "nope.git"), {})
+    with pytest.raises(Exception):
+        g._ensure_clone()
+    assert seen and all(t for t in seen)

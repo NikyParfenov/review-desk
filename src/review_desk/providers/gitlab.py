@@ -12,10 +12,11 @@ class GitLabError(Exception):
 
 
 def no_quick_actions(body: str) -> str:
-    """Escape a leading '/' on every line, so agent-written text can't act as a GitLab quick action (/merge, /approve,
-    /close...). Markdown shows '\\/' as '/'. Code blocks get it too (they show the backslash): guessing where GitLab
-    sees a block, and skipping it, is how a command would slip through."""
-    return "\n".join(re.sub(r"^(\s*)/", r"\1\\/", line) for line in body.split("\n"))
+    """Escape a '/' in column 0 of every line, so agent-written text can't act as a GitLab quick action (/merge,
+    /approve, /close...). That is GitLab's own rule (lib/gitlab/quick_actions/extractor.rb: `^/`, after deleting
+    every \\r), so \\r is dropped here too: '\\r/merge' would otherwise reach GitLab as '/merge'. Indented lines (code
+    comments, suggestions) stay as written; a column-0 '/' inside a code block shows as '\\/'."""
+    return "\n".join(re.sub(r"^/", r"\\/", line) for line in body.replace("\r", "").split("\n"))
 
 
 class GitLab:
