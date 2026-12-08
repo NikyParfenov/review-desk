@@ -12,6 +12,10 @@ Initial public release.
 - Claude Code and Codex agents, chosen per MR; parallel runs with a configurable limit
 - Review method per agent: built-in prompt or a skill, per repository and per MR
 - Findings you select, edit and publish as line comments or one message; approve from the dashboard
+- Binary verdict (approve / request changes) that follows your edits; the general comment opens with it and its
+  summary, once per review, and can go out alone when there are no findings
+- General comment as a resolvable thread when it carries an important or critical finding, with a switch
+- GitLab quick actions in posted text are escaped
 - Optional Jira Cloud ticket check: keys from branch, title and commits; done / missing / beyond the ticket
 - Agent sandbox: read-only worktree, no network, no tokens, user plugins off by default, MR settings ignored
 - Tokens in the OS Keychain only; local API restricted to 127.0.0.1 with Host and Origin checks

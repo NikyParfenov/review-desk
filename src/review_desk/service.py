@@ -29,6 +29,7 @@ class ServiceError(Exception):
 MERGED_OPTIONS = (0, 3, 5, 7, 14, 30)  # 0 = don't show merged MRs
 MERGED_WINDOW = 14  # read this many days of merged MRs from GitLab; the UI filters down to the chosen N
 MAX_CONCURRENCY = 10
+REFRESH_AFTER_PUBLISH_SEC = 20  # re-reading the MR's status after posting gives up after this
 
 
 def merge_info(mr: dict) -> dict:
@@ -357,15 +358,31 @@ class Service:
 
     async def _refresh_mr(self, repo: dict, gl: GitLab, iid: int):
         """Read one MR's status again (after posting: New -> No changes). Best effort: the comments are out already."""
-        if (self.store.mr(repo["id"], iid) or {}).get("mode") == "merged":
-            return  # mr_state reads open MRs only: it would turn a merged row back into an open one
-        try:
-            state = await mr_state(gl, self.git(repo, gl), iid, await gl.me())
+        old = self.store.mr(repo["id"], iid)
+        if old is None or old.get("mode") == "merged":
+            return  # dropped by a refresh (closed, not my review): stays dropped; mr_state would reopen a merged row
+        try:  # the comments are out already: a slow GitLab or git fetch must not hold the publish response
+            state = await asyncio.wait_for(mr_state(gl, self.git(repo, gl), iid, await gl.me()),
+                                           REFRESH_AFTER_PUBLISH_SEC)
         except Exception:
             return
         if state.get("draft"):
             state["mode"] = "draft"  # as refresh_repo lists drafts: reviewed by hand only
-        self.store.put_mr(repo["id"], settle_conflicts(state, self.store.mr(repo["id"], iid)))
+        self.store.put_mr(repo["id"], settle_conflicts(state, old))
+
+    def patch_finding(self, finding_id: int, data: dict) -> dict | None:
+        """Edit a finding, then keep the review's verdict in step with what will be posted: selected or already posted
+        findings decide it (as computed_verdict does for a fresh review). Replies reviews keep the agent's verdict."""
+        self.store.update_finding(finding_id, data)
+        f = self.store.finding(finding_id)
+        review = self.store.review(f["review_id"]) if f else None
+        res = (review or {}).get("result") or {}
+        if review and review["mode"] != "replies" and res.get("verdict") in VERDICT_LINE:
+            live = {x["severity"] for x in self.store.findings(review["id"]) if x["selected"] or x["posted_url"]}
+            verdict = "request_changes" if live & {"critical", "important"} else "approve"
+            if verdict != res["verdict"]:
+                self.store.set_review(review["id"], result={**res, "verdict": verdict})
+        return f
 
     async def sync_posted(self, review_id: int) -> int:
         """Forget 'posted' for findings whose GitLab comment was deleted, so they can be published again in either mode.

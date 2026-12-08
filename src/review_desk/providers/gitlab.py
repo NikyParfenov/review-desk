@@ -1,5 +1,6 @@
 """GitLab REST client. The only code that talks to GitLab; reads and writes both go through here."""
 import base64
+import re
 import urllib.parse
 from typing import Any
 
@@ -8,6 +9,21 @@ import httpx
 
 class GitLabError(Exception):
     pass
+
+
+def no_quick_actions(body: str) -> str:
+    """Escape a leading '/' on every line outside code blocks, so agent-written text can't act as a GitLab quick
+    action (/merge, /approve, /close...). Markdown shows '\\/' as '/'; GitLab ignores commands inside code blocks."""
+    out, fence = [], None
+    for line in body.split("\n"):
+        m = re.match(r"\s*(`{3,}|~{3,})", line)
+        if m:
+            mark = m.group(1)[0]
+            fence = None if fence == mark else (fence or mark)
+        elif fence is None:
+            line = re.sub(r"^(\s*)/", r"\1\\/", line)
+        out.append(line)
+    return "\n".join(out)
 
 
 class GitLab:
@@ -69,7 +85,8 @@ class GitLab:
     async def approvals(self, iid: int) -> dict:
         return await self._req("GET", f"{self._mr(iid)}/approvals")
 
-    # writes: called only from publish.py / the approve endpoint, after the user clicked
+    # writes: called only from Service.publish / the approve endpoint, after the user clicked. Every comment body goes
+    # through no_quick_actions: GitLab runs /merge, /approve, ... found at a line start in notes made through the API.
     async def post_inline(self, iid: int, body: str, version: dict, file: str, line: int, side: str,
                           old_path: str | None = None) -> str:
         position = {
@@ -81,16 +98,16 @@ class GitLab:
             "old_path": old_path or file,
         }
         position["old_line" if side == "old" else "new_line"] = line
-        d = await self._req("POST", f"{self._mr(iid)}/discussions", json={"body": body, "position": position})
+        d = await self._req("POST", f"{self._mr(iid)}/discussions", json={"body": no_quick_actions(body), "position": position})
         return self._note_url(iid, d["notes"][0]["id"])
 
     async def post_thread(self, iid: int, body: str) -> str:
         """A general comment that starts a resolvable thread (a discussion without a position)."""
-        d = await self._req("POST", f"{self._mr(iid)}/discussions", json={"body": body})
+        d = await self._req("POST", f"{self._mr(iid)}/discussions", json={"body": no_quick_actions(body)})
         return self._note_url(iid, d["notes"][0]["id"])
 
     async def post_note(self, iid: int, body: str) -> str:
-        n = await self._req("POST", f"{self._mr(iid)}/notes", json={"body": body})
+        n = await self._req("POST", f"{self._mr(iid)}/notes", json={"body": no_quick_actions(body)})
         return self._note_url(iid, n["id"])
 
     async def approve(self, iid: int, sha: str | None = None):

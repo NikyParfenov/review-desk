@@ -979,6 +979,8 @@ async def test_line_comments_mode_posts_the_verdict_even_without_lineless_findin
 async def test_verdict_alone_is_published_once_and_reset_when_deleted(env):
     """No findings at all: the verdict and summary can still go out, in either mode, but only once."""
     svc, store, posted = env["svc"], env["store"], env["posted"]
+    await svc.refresh_repo(env["repo_id"])
+    posted.clear()
     rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
     store.set_review(rid, status="done", result=json.dumps({"verdict": "approve", "summary": "All good."}))
     for mode in ("single", "inline"):
@@ -1067,3 +1069,76 @@ async def test_conflict_mark_survives_an_unchecked_merge_status(env):
     mr.update(merge_status="can_be_merged", detailed_merge_status="mergeable")
     await svc.refresh_repo(rid)
     assert not store.mr(rid, 7)["has_conflicts"] and not store.mr(rid, 8)["has_conflicts"]
+
+
+async def test_verdict_follows_edited_findings(env):
+    """The verdict is what will be posted: selected (or already posted) findings decide it, after every edit."""
+    svc, store = env["svc"], env["store"]
+    rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
+    store.set_review(rid, status="done", result=json.dumps({"verdict": "request_changes", "summary": "S."}))
+    store.add_findings(rid, [
+        {"severity": "important", "file": None, "line": None, "side": "new", "title": "t", "body": "Imp.", "dropped": False},
+        {"severity": "minor", "file": None, "line": None, "side": "new", "title": "t", "body": "Min.", "dropped": False},
+        {"severity": "critical", "file": None, "line": None, "side": "new", "title": "t", "body": "Crit.", "dropped": True}])
+    imp, _, crit = [next(f["id"] for f in store.findings(rid) if f["body_en"] == b) for b in ("Imp.", "Min.", "Crit.")]
+    svc.patch_finding(imp, {"severity": "minor"})
+    assert store.review(rid)["result"]["verdict"] == "approve"
+    assert svc.preview(rid, "single")["general"].startswith("✅ **Verdict: Approve**")
+    svc.patch_finding(crit, {"selected": 1})  # a dropped critical ticked back in
+    assert store.review(rid)["result"]["verdict"] == "request_changes"
+    svc.patch_finding(crit, {"selected": 0})
+    svc.patch_finding(imp, {"severity": "important", "selected": 0})  # unticked: not posted, does not count
+    assert store.review(rid)["result"]["verdict"] == "approve"
+
+
+async def test_verdict_of_a_replies_review_is_not_recomputed(env):
+    svc, store = env["svc"], env["store"]
+    rid = store.add_review(env["repo_id"], 7, env["head2"], "replies", "claude")
+    store.set_review(rid, status="done", result=json.dumps({"verdict": "waiting_for_author"}))
+    store.add_findings(rid, [{"severity": "minor", "file": None, "line": None, "side": "new", "title": "t",
+                              "body": "x", "dropped": False}])
+    svc.patch_finding(store.findings(rid)[0]["id"], {"severity": "critical"})
+    assert store.review(rid)["result"]["verdict"] == "waiting_for_author"
+
+
+async def test_gitlab_quick_actions_in_posted_text_are_neutralised(env):
+    """GitLab runs /approve, /merge, ... at the start of a line in notes made through the API: agent text must not."""
+    svc, store, posted = env["svc"], env["store"], env["posted"]
+    rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
+    store.set_review(rid, status="done", result=json.dumps({"verdict": "approve", "summary": "Fine.\n/merge\n  /approve"}))
+    store.add_findings(rid, [
+        {"severity": "minor", "file": "app.py", "line": 2, "side": "new", "title": "t", "body": "a\n/close", "dropped": False},
+        {"severity": "minor", "file": None, "line": None, "side": "new", "title": "t",
+         "body": "b\n```\n/keep in code\n```\n/label ~x", "dropped": False}])
+    await svc.publish(rid, "inline")
+    bodies = [b["body"] for p, b in posted if "body" in b]
+    assert len(bodies) == 2
+    for body in bodies:
+        assert not any(line.lstrip().startswith("/") and "keep in code" not in line for line in body.splitlines())
+    general = next(b for b in bodies if "Fine." in b)
+    assert "\\/merge" in general and "  \\/approve" in general and "\\/label ~x" in general
+    assert "\n/keep in code\n" in general  # code blocks are shown as written: GitLab ignores commands there
+    assert "\\/close" in next(b for b in bodies if b is not general)
+
+
+async def test_publish_does_not_bring_back_a_removed_mr(env):
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    review = store.add_review(rid, 7, env["head2"], "full", "claude")  # no row for !7: a refresh dropped it
+    store.set_review(review, status="done", result=json.dumps({"verdict": "approve", "summary": "S."}))
+    await svc.publish(review, "single")
+    assert store.mr(rid, 7) is None
+
+
+async def test_a_stalled_status_refresh_does_not_hold_publish(env, monkeypatch):
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    await svc.refresh_repo(rid)
+    review = store.add_review(rid, 7, env["head2"], "full", "claude")
+    store.set_review(review, status="done", result=json.dumps({"verdict": "approve", "summary": "S."}))
+
+    async def stall(*a, **k):
+        await asyncio.sleep(3600)
+
+    monkeypatch.setattr(service_mod, "mr_state", stall)
+    monkeypatch.setattr(service_mod, "REFRESH_AFTER_PUBLISH_SEC", 0.05)
+    report = await asyncio.wait_for(svc.publish(review, "single"), 5)
+    assert report["general"]

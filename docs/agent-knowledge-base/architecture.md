@@ -40,7 +40,9 @@ flowchart LR
    one general comment. "One message": all findings in one general comment, `file:line` as text. In both modes the
    general comment opens with the verdict line (✅ Approve / ❌ Request changes) and the verdict summary, once per
    review: `reviews.verdict_url` remembers the note, so later publishes don't repeat it. A review with no findings can
-   publish the verdict alone. The general
+   publish the verdict alone. The verdict follows edits: every severity or selection change recomputes it from the
+   selected and already-posted findings (replies reviews keep the agent's). Every posted body goes through
+   `no_quick_actions` (a leading `/` escaped outside code blocks), so agent text can't run `/merge`, `/approve`, ... The general
    comment is a resolvable thread when it holds an important/critical finding (checkbox to override), else a plain note.
    After posting, the MR's status is read again (New → No changes) without waiting for a Refresh. Posted ones are not reposted. Opening a
    review panel calls `sync-posted` (one discussions read): findings whose note no longer exists in GitLab lose

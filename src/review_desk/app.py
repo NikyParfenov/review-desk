@@ -217,8 +217,7 @@ def create_app(service: Service | None = None) -> FastAPI:
         data = body.model_dump(exclude_none=True)
         if "selected" in data:
             data["selected"] = int(data["selected"])
-        svc(req).store.update_finding(finding_id, data)
-        return svc(req).store.finding(finding_id)
+        return svc(req).patch_finding(finding_id, data)
 
     @app.post("/api/reviews/{review_id}/sync-posted")
     async def sync_posted(review_id: int, req: Request):

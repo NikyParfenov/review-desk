@@ -197,11 +197,14 @@ function approvedCell(repo, m) {
 const MERGE_STATUS = { conflict: "Merge conflicts", need_rebase: "Needs a rebase", mergeable: "Can be merged",
   ci_must_pass: "CI must pass", ci_still_running: "CI is running", discussions_not_resolved: "Unresolved threads",
   not_approved: "Not approved yet", draft_status: "Draft", blocked_status: "Blocked by another MR", checking: "GitLab is checking" };
+// GitLab hasn't re-checked the MR yet: the server keeps the last known conflict answer meanwhile
+const RECHECKING = ["unchecked", "checking", "cannot_be_merged_recheck", "cannot_be_merged_rechecking"];
 // merge problems shown as an icon in front of the status text
 function mergeMark(m) {
   if (m.mode === "merged") return "";
   const tip = MERGE_STATUS[m.merge_status] || m.merge_status;
-  if (m.has_conflicts) return `<span class="mark-conflict" title="${esc(tip || "Merge conflicts")}">⚠</span>`;
+  const rechecking = RECHECKING.includes(m.merge_check) || RECHECKING.includes(m.merge_status);
+  if (m.has_conflicts) return `<span class="mark-conflict" title="${rechecking ? "Merge conflicts, as last seen: GitLab is re-checking" : "Merge conflicts"}">⚠</span>`;
   if (m.merge_status === "need_rebase") return `<span class="mark-rebase" title="${esc(tip)}">↻</span>`;
   return "";
 }
@@ -528,6 +531,7 @@ function updateSelCount() {
   const sel = detail.findings.filter((f) => f.selected && !f.posted_url);
   const inl = postMode === "inline" ? sel.filter((f) => f.file && f.line).length : 0;
   const verdict = hasVerdict(detail.review) && !detail.review.verdict_url;
+  $("#previewBtn").disabled = !sel.length && !verdict; // everything is posted already
   if (!sel.length) {
     $("#selCount").textContent = verdict ? "verdict and summary only" : "nothing new to post";
     return;
@@ -557,8 +561,9 @@ $("#detailBody").addEventListener("change", (e) => {
   const card = e.target.closest("[data-f]");
   if (!card) return;
   const id = +card.dataset.f;
-  if (e.target.matches("[data-sel]")) guard(async () => { await patchFinding(id, { selected: e.target.checked }); card.classList.toggle("off", !e.target.checked); });
-  if (e.target.matches("[data-sev]")) guard(() => patchFinding(id, { severity: e.target.value }));
+  // severity and selection decide the verdict (the server recomputes it): re-read the panel to show it
+  if (e.target.matches("[data-sel]")) guard(async () => { await patchFinding(id, { selected: e.target.checked }); card.classList.toggle("off", !e.target.checked); await showReview(openReview, true); load().catch(() => {}); });
+  if (e.target.matches("[data-sev]")) guard(async () => { await patchFinding(id, { severity: e.target.value }); await showReview(openReview, true); load().catch(() => {}); });
   if (e.target.matches("[data-body]")) guard(() => patchFinding(id, { body_en: e.target.value }));
 });
 $("#closeDetail").onclick = () => { $("#detail").classList.add("hidden"); openReview = null; detail = null; };
@@ -574,7 +579,8 @@ $("#previewBtn").onclick = () => guard(async () => {
     : postMode === "single" ? "" : '<p class="muted">No line comments.</p>';
   $("#generalBody").value = p.general;
   $("#asThread").checked = p.thread;
-  $("#threadHint").textContent = p.thread ? "on: it has an important or critical finding" : "off: no important or critical finding";
+  $("#threadHint").textContent = p.thread ? "on: this comment has an important or critical finding"
+    : "off: no important or critical finding in this comment (line comments are threads anyway)";
   $("#publishDialog").showModal();
 });
 $("#cancelPublish").onclick = () => $("#publishDialog").close();
