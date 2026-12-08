@@ -83,8 +83,10 @@ function reviewCell(m) {
   if (r.status === "running") return `<span class="badge b-running"><span class="spin"></span>reviewing · ${esc(BACKEND_NAME[r.backend] || r.backend)}</span>`;
   if (r.status === "failed") return `<span class="badge b-failed" title="${esc(r.error)}">failed</span>`;
   const v = r.result?.verdict;
-  const stale = r.stale ? ' <span class="stale" title="New commits were pushed after this review">outdated</span>' : "";
-  return `<span class="badge ${VERDICT_CLS[v] || ""}" title="${esc(VERDICT[v] || v || "")}">${esc(VERDICT_SHORT[v] || VERDICT[v] || v || "done")}</span>${stale}`;
+  const label = VERDICT_SHORT[v] || VERDICT[v] || v || "done";
+  if (r.stale) // the verdict itself shows it: a second word would wrap the cell
+    return `<span class="badge outdated" title="${esc(VERDICT[v] || v || "")}, but new commits were pushed after this review: run it again">↻ ${esc(label)}</span>`;
+  return `<span class="badge ${VERDICT_CLS[v] || ""}" title="${esc(VERDICT[v] || v || "")}">${esc(label)}</span>`;
 }
 
 // findings by severity and the button that opens the review panel

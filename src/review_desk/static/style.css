@@ -57,7 +57,7 @@ td.actions { white-space: nowrap; text-align: right; }
 .b-approved { color: var(--green); border-color: var(--green); }
 .sev-c { color: var(--red); } .sev-i { color: var(--orange); } .sev-m { color: var(--yellow); }
 .counts { display: inline-flex; gap: .3em; margin-right: 6px; white-space: nowrap; }
-.stale { color: var(--orange); font-size: 12px; }
+.badge.outdated { color: var(--muted); border-style: dashed; } /* verdict of a review older than the MR head */
 
 aside#detail { position: fixed; top: 0; right: 0; bottom: 0; width: min(860px, 96vw); background: var(--panel);
   border-left: 1px solid var(--line); box-shadow: -8px 0 24px rgba(0,0,0,.12); z-index: 10;
