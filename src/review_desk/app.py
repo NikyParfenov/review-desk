@@ -64,6 +64,7 @@ class FindingPatch(BaseModel):
 class PublishIn(BaseModel):
     mode: str = "inline"  # "inline": line comments; "single": all findings in one comment
     general_body: str | None = None
+    as_thread: bool | None = None  # general comment as a resolvable thread; None = thread if important/critical
 
 
 def create_app(service: Service | None = None) -> FastAPI:
@@ -235,7 +236,7 @@ def create_app(service: Service | None = None) -> FastAPI:
     @app.post("/api/reviews/{review_id}/publish")
     async def publish(review_id: int, body: PublishIn, req: Request):
         try:
-            return await svc(req).publish(review_id, body.mode, body.general_body)
+            return await svc(req).publish(review_id, body.mode, body.general_body, body.as_thread)
         except ServiceError:
             raise
         except Exception as e:

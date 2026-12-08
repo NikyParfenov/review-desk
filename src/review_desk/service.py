@@ -40,6 +40,11 @@ def computed_verdict(findings: list[dict]) -> str:
     return "request_changes" if live & {"critical", "important"} else "approve"
 
 
+def thread_by_default(findings: list[dict]) -> bool:
+    """A general comment with something the author must act on is worth a resolvable thread."""
+    return any(f["severity"] in ("critical", "important") for f in findings)
+
+
 def location(f: dict) -> str:
     if not f.get("file"):
         return ""
@@ -281,9 +286,12 @@ class Service:
     def preview(self, review_id: int, mode: str) -> dict:
         inline, general = self._split(review_id, mode)
         return {"inline": [{"id": f["id"], "where": location(f), "body": inline_body(f)} for f in inline],
-                "general": general_note(general) if general else ""}
+                "general": general_note(general) if general else "", "thread": thread_by_default(general)}
 
-    async def publish(self, review_id: int, mode: str, general_override: str | None = None) -> dict:
+    async def publish(self, review_id: int, mode: str, general_override: str | None = None,
+                      as_thread: bool | None = None) -> dict:
+        """Line comments are always threads in GitLab. The general comment is a thread when `as_thread`, or by
+        default when it carries an important or critical finding; a plain comment for minors only."""
         review = self.store.review(review_id)
         if not review or review["status"] != "done":
             raise ServiceError("review is not finished")
@@ -305,11 +313,24 @@ class Service:
                     report["inline"].append({"id": f["id"], "error": str(e)})
             body = general_override if general_override is not None else (general_note(general) if general else "")
             if body.strip():
-                url = await gl.post_note(review["iid"], body)
+                thread = thread_by_default(general) if as_thread is None else as_thread
+                url = await (gl.post_thread if thread else gl.post_note)(review["iid"], body)
                 for f in general:
                     self.store.update_finding(f["id"], {"posted_url": url, "post_error": None})
                 report["general"] = url
+            await self._refresh_mr(repo, gl, review["iid"])
         return report
+
+    async def _refresh_mr(self, repo: dict, gl: GitLab, iid: int):
+        """Read one MR's status again (after posting: New -> No changes). Best effort: the comments are out already."""
+        old = self.store.mr(repo["id"], iid) or {}
+        try:
+            state = await mr_state(gl, self.git(repo, gl), iid, await gl.me())
+        except Exception:
+            return
+        if old.get("draft") or state.get("draft"):
+            state["mode"] = "draft"  # as refresh_repo lists drafts: reviewed by hand only
+        self.store.put_mr(repo["id"], state)
 
     async def sync_posted(self, review_id: int) -> int:
         """Forget 'posted' for findings whose GitLab comment was deleted, so they can be published again in either mode.

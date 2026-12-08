@@ -101,8 +101,8 @@ def env(tmp_path, monkeypatch):
         if req.method == "POST":
             body = json.loads(req.content or b"{}")
             posted.append((p, body))
-            if p.endswith("/discussions"):
-                return httpx.Response(201, json={"notes": [{"id": 101}]})
+            if p.endswith("/discussions"):  # a line thread is note 101, a general thread note 102
+                return httpx.Response(201, json={"notes": [{"id": 101 if "position" in body else 102}]})
             if p.endswith("/notes"):
                 return httpx.Response(201, json={"id": 102})
             if p.endswith("/approve"):
@@ -172,10 +172,10 @@ async def test_review_publish_and_approve(env, monkeypatch):
 
     report = await svc.publish(rid, "inline")
     assert report["general"].endswith("#note_102")
-    disc = next(b for p, b in posted if p.endswith("/discussions"))
+    disc = next(b for p, b in posted if p.endswith("/discussions") and "position" in b)
     assert disc["position"]["head_sha"] == env["head2"] and disc["position"]["new_line"] == 2
     assert disc["body"].startswith("🟠 **Important**")
-    note = next(b for p, b in posted if p.endswith("/notes"))["body"]
+    note = next(b for p, b in posted if p.endswith("/notes"))["body"]  # minor only: a plain comment by default
     assert "Add a test" in note and "Magic" not in note and "Verdict" not in note  # only findings without a line
 
     # already-posted findings are not posted twice
@@ -373,7 +373,9 @@ async def test_single_message_mode_posts_everything_in_one_comment(env):
         svc.preview(rid, "both")
     report = await svc.publish(rid, "single")
     assert report["inline"] == [] and report["general"]
-    assert [p for p, _ in posted] == ["projects/grp/x/merge_requests/7/notes"]  # no line comments, no versions call
+    # an important finding inside: a resolvable thread by default; no versions call
+    assert [p for p, _ in posted] == ["projects/grp/x/merge_requests/7/discussions"]
+    assert "position" not in posted[0][1]
     body = posted[0][1]["body"]
     assert "- `app.py:2` — Line one." in body and "- Whole MR." in body
     assert all(f["posted_url"] for f in store.findings(rid))
@@ -891,3 +893,63 @@ async def test_overview_counts_posted_comments(env):
     first = store.findings(review)[0]["id"]
     store.update_finding(first, {"posted_url": "https://gl/grp/x/-/merge_requests/7#note_1"})
     assert _row(svc, rid, 7)["review"]["posted"] == 1
+
+
+async def test_publish_refreshes_the_mr_status(env, monkeypatch):
+    """After posting, the MR's status (New -> No changes, ...) is read again at once, not at the next Refresh."""
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    await svc.refresh_repo(rid)
+    review = store.add_review(rid, 7, env["head2"], "full", "claude")
+    store.set_review(review, status="done", result=json.dumps({"verdict": "approve"}))
+    store.add_findings(review, [{"severity": "minor", "file": None, "line": None, "side": "new", "title": "t",
+                                 "body": "Whole MR.", "dropped": False}])
+    seen = []
+    real = service_mod.mr_state
+
+    async def spy(gl, git, iid, me, with_context=False):
+        seen.append(iid)
+        st = await real(gl, git, iid, me, with_context)
+        return {**st, "mode": "no-changes"}
+
+    monkeypatch.setattr(service_mod, "mr_state", spy)
+    report = await svc.publish(review, "single")
+    assert report["general"] and seen == [7]
+    assert store.mr(rid, 7)["mode"] == "no-changes"
+
+
+async def test_publish_survives_a_failed_status_refresh(env, monkeypatch):
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    await svc.refresh_repo(rid)
+    review = store.add_review(rid, 7, env["head2"], "full", "claude")
+    store.set_review(review, status="done", result=json.dumps({"verdict": "approve"}))
+    store.add_findings(review, [{"severity": "minor", "file": None, "line": None, "side": "new", "title": "t",
+                                 "body": "Whole MR.", "dropped": False}])
+
+    async def boom(*a, **k):
+        raise RuntimeError("gitlab hiccup")
+
+    monkeypatch.setattr(service_mod, "mr_state", boom)
+    report = await svc.publish(review, "single")
+    assert report["general"] and all(f["posted_url"] for f in store.findings(review))
+
+
+async def test_general_comment_thread_default_and_override(env):
+    """Thread when the general comment holds an important/critical finding, a plain comment for minors only;
+    the user's choice wins either way."""
+    svc, store, posted = env["svc"], env["store"], env["posted"]
+
+    async def publish(severity, as_thread=None):
+        rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
+        store.set_review(rid, status="done", result=json.dumps({"verdict": "approve"}))
+        store.add_findings(rid, [{"severity": severity, "file": None, "line": None, "side": "new", "title": "t",
+                                  "body": "Whole MR.", "dropped": False}])
+        default = svc.preview(rid, "single")["thread"]
+        posted.clear()
+        await svc.publish(rid, "single", as_thread=as_thread)
+        return default, [p.rsplit("/", 1)[1] for p, _ in posted]
+
+    assert await publish("minor") == (False, ["notes"])
+    assert await publish("important") == (True, ["discussions"])
+    assert await publish("critical") == (True, ["discussions"])
+    assert (await publish("critical", as_thread=False))[1] == ["notes"]
+    assert (await publish("minor", as_thread=True))[1] == ["discussions"]

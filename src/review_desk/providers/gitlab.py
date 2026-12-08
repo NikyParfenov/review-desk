@@ -81,6 +81,11 @@ class GitLab:
         d = await self._req("POST", f"{self._mr(iid)}/discussions", json={"body": body, "position": position})
         return self._note_url(iid, d["notes"][0]["id"])
 
+    async def post_thread(self, iid: int, body: str) -> str:
+        """A general comment that starts a resolvable thread (a discussion without a position)."""
+        d = await self._req("POST", f"{self._mr(iid)}/discussions", json={"body": body})
+        return self._note_url(iid, d["notes"][0]["id"])
+
     async def post_note(self, iid: int, body: str) -> str:
         n = await self._req("POST", f"{self._mr(iid)}/notes", json={"body": body})
         return self._note_url(iid, n["id"])

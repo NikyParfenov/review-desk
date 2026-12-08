@@ -561,13 +561,15 @@ $("#previewBtn").onclick = () => guard(async () => {
     ? `<h3>Line comments (${p.inline.length})</h3>` + p.inline.map((i) => `<div class="il"><code>${esc(i.where)}</code><pre>${esc(i.body)}</pre></div>`).join("")
     : postMode === "single" ? "" : '<p class="muted">No line comments.</p>';
   $("#generalBody").value = p.general;
+  $("#asThread").checked = p.thread;
+  $("#threadHint").textContent = p.thread ? "on: it has an important or critical finding" : "off: minor findings only";
   $("#publishDialog").showModal();
 });
 $("#cancelPublish").onclick = () => $("#publishDialog").close();
 $("#confirmPublish").onclick = () => guard(async () => {
   $("#confirmPublish").disabled = true;
   try {
-    const rep = await api("POST", `/api/reviews/${openReview}/publish`, { mode: postMode, general_body: $("#generalBody").value });
+    const rep = await api("POST", `/api/reviews/${openReview}/publish`, { mode: postMode, general_body: $("#generalBody").value, as_thread: $("#asThread").checked });
     const bad = rep.inline.filter((i) => i.error).length;
     $("#publishDialog").close();
     toast(`Posted: ${rep.inline.length - bad} line comment(s)${bad ? `, ${bad} failed` : ""}${rep.general ? ", general comment" : ""}`, 6000);

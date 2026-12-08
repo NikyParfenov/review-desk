@@ -94,6 +94,9 @@
   <div id="inlineList"></div>
   <h3>General comment</h3>
   <textarea id="generalBody" rows="14" placeholder="(empty: no general comment is posted)"></textarea>
+  <label class="check" title="A thread can be resolved, so the author has to answer or fix it. Line comments are always threads in GitLab.">
+    <input type="checkbox" id="asThread"> Post as a thread (resolvable)
+    <span class="hint" id="threadHint"></span></label>
   <div class="row">
     <span class="grow"></span>
     <button type="button" id="cancelPublish">Cancel</button>
