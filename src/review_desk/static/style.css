@@ -56,7 +56,7 @@ td.actions { white-space: nowrap; text-align: right; }
 .b-error, .b-failed { color: var(--red); border-color: var(--red); }
 .b-approved { color: var(--green); border-color: var(--green); }
 .sev-c { color: var(--red); } .sev-i { color: var(--orange); } .sev-m { color: var(--yellow); }
-.counts { display: inline-flex; gap: .3em; margin-left: 2px; white-space: nowrap; }
+.counts { display: inline-flex; gap: .3em; margin-right: 6px; white-space: nowrap; }
 .stale { color: var(--orange); font-size: 12px; }
 
 aside#detail { position: fixed; top: 0; right: 0; bottom: 0; width: min(860px, 96vw); background: var(--panel);
@@ -129,7 +129,9 @@ td.actions select, td.actions button { flex: none; }
 td.actions select.skill { flex: 0 1 150px; min-width: 0; text-overflow: ellipsis; }
 table.mrs td:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 col.c-author { width: 120px; } col.c-date { width: 100px; } col.c-status { width: 125px; }
-col.c-appr { width: 135px; } col.c-review { width: 315px; } col.c-actions { width: 300px; }
+col.c-appr { width: 135px; } col.c-verdict { width: 125px; } col.c-actions { width: 300px; }
+/* MR and Comments have no width: they share what is left, so a wide screen no longer goes all to the MR title */
+td.comments { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* repo head is always one line: long names are cut, badges and buttons keep their place */
 .repo-head { flex-wrap: nowrap; white-space: nowrap; min-height: 46px; }

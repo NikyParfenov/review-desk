@@ -81,14 +81,21 @@ function reviewCell(m) {
   if (!r) return '<span class="muted">—</span>';
   if (r.status === "queued") return '<span class="badge b-queued">⏳ queued</span>';
   if (r.status === "running") return `<span class="badge b-running"><span class="spin"></span>reviewing · ${esc(BACKEND_NAME[r.backend] || r.backend)}</span>`;
-  if (r.status === "failed") return `<span class="badge b-failed" title="${esc(r.error)}">failed</span> <a href="#" data-open="${r.id}">details</a>`;
+  if (r.status === "failed") return `<span class="badge b-failed" title="${esc(r.error)}">failed</span>`;
   const v = r.result?.verdict;
+  const stale = r.stale ? ' <span class="stale" title="New commits were pushed after this review">outdated</span>' : "";
+  return `<span class="badge ${VERDICT_CLS[v] || ""}" title="${esc(VERDICT[v] || v || "")}">${esc(VERDICT_SHORT[v] || VERDICT[v] || v || "done")}</span>${stale}`;
+}
+
+// findings by severity and the button that opens the review panel
+function commentsCell(m) {
+  const r = m.review;
+  if (!r || r.status === "queued" || r.status === "running") return "";
+  if (r.status === "failed") return `<a href="#" data-open="${r.id}">details</a>`;
   const c = r.counts || {};
   const n = (c.critical ?? 0) + (c.important ?? 0) + (c.minor ?? 0);
-  const counts = n ? ` <span class="counts"><span class="sev-c">🔴 ${c.critical ?? 0}</span><span class="sev-i">🟠 ${c.important ?? 0}</span><span class="sev-m">🟡 ${c.minor ?? 0}</span></span>` : "";
-  const stale = r.stale ? ' <span class="stale" title="New commits were pushed after this review">outdated</span>' : "";
-  return `<span class="badge ${VERDICT_CLS[v] || ""}" title="${esc(VERDICT[v] || v || "")}">${esc(VERDICT_SHORT[v] || VERDICT[v] || v || "done")}</span>${counts}${stale}
-    <button class="small" data-open="${r.id}">${n ? `Comments (${n})` : "Open"}</button>`;
+  const counts = n ? `<span class="counts"><span class="sev-c">🔴 ${c.critical ?? 0}</span><span class="sev-i">🟠 ${c.important ?? 0}</span><span class="sev-m">🟡 ${c.minor ?? 0}</span></span> ` : "";
+  return `${counts}<button class="small" data-open="${r.id}" title="Open the review: ${n} comment${n === 1 ? "" : "s"}">Open</button>`;
 }
 
 // collapsed repo cards and project groups, remembered across reloads
@@ -118,8 +125,8 @@ function repoCard({ repo, mrs, has_token, refreshing }) {
     </div>
     <div class="repo-body">
     ${shown.length ? `<div class="scroll"><table class="mrs">
-      <colgroup><col><col class="c-author"><col class="c-date"><col class="c-date"><col class="c-status"><col class="c-appr"><col class="c-review"><col class="c-actions"></colgroup>
-      <tr><th>MR</th><th>Author</th><th>Created</th><th>Merged</th><th>Status</th><th>Approved</th><th>Review</th><th></th></tr>
+      <colgroup><col><col class="c-author"><col class="c-date"><col class="c-date"><col class="c-status"><col class="c-appr"><col class="c-verdict"><col><col class="c-actions"></colgroup>
+      <tr><th>MR</th><th>Author</th><th>Created</th><th>Merged</th><th>Status</th><th>Approved</th><th>Verdict</th><th>Comments</th><th></th></tr>
       ${sortMrs(shown).map((m) => row(repo, m)).join("")}
     </table></div>` : '<p class="muted" style="padding:0 14px">No MRs where you are a reviewer (or the list has not been refreshed yet).</p>'}
     </div>
@@ -196,6 +203,7 @@ function row(repo, m) {
     <td><span class="badge b-${m.mode}"${err}>${mergeMark(m)}${MODE[m.mode] || m.mode}</span></td>
     <td>${approvedCell(repo, m)}</td>
     <td>${reviewCell(m)}</td>
+    <td class="comments">${commentsCell(m)}</td>
     <td class="actions">${merged ? "" : `<div class="act">${running ? `<button class="small" data-cancel="${m.review.id}">Stop</button>` :
         `${backendSelect(repo, m)}${skillSelect(repo, m)}<button class="small primary" data-review="${repo.id}:${m.iid}" ${canReview && data.backends.length ? "" : "disabled"}>Review</button>`}</div>`}
     </td></tr>`;
