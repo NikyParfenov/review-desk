@@ -412,7 +412,10 @@ async function showReview(id, quiet = false) {
   if (!quiet && detail.findings.some((f) => f.posted_url)) {
     // comments deleted in GitLab lose their "posted" mark, so they can go out again (in either mode)
     const sync = await api("POST", `/api/reviews/${id}/sync-posted`).catch(() => null);
-    if (sync?.reset) detail = await api("GET", `/api/reviews/${id}`); // the cards themselves show what changed
+    if (sync?.reset) { // comments deleted in GitLab: the cards show it, and the table's Posted mark may go
+      detail = await api("GET", `/api/reviews/${id}`);
+      load();
+    }
   }
   openReview = id;
   const { review: r, mr, findings, threads } = detail;
@@ -562,6 +565,7 @@ $("#confirmPublish").onclick = () => guard(async () => {
     $("#publishDialog").close();
     toast(`Posted: ${rep.inline.length - bad} line comment(s)${bad ? `, ${bad} failed` : ""}${rep.general ? ", general comment" : ""}`, 6000);
     await showReview(openReview);
+    await load(); // the table's Posted mark
   } finally { $("#confirmPublish").disabled = false; }
 });
 
