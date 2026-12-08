@@ -124,7 +124,8 @@ function repoCard({ repo, mrs, has_token, refreshing }) {
       <span class="grow"></span>
       ${repoDefaults(repo)}
       <button class="small" data-refresh="${repo.id}" ${refreshing ? "disabled" : ""}>${refreshing ? "refreshing…" : "Refresh"}</button>
-      <button class="small" data-edit="${repo.id}">Settings</button>
+      <button class="small" data-pending="${repo.id}" title="Review every MR here that has no up-to-date review">Review all</button>
+      <button class="small icon" data-edit="${repo.id}" title="Repository settings" aria-label="Repository settings">⚙</button>
     </div>
     <div class="repo-body">
     ${shown.length ? `<div class="scroll"><table class="mrs">
@@ -294,11 +295,12 @@ document.addEventListener("click", (e) => {
     saveCollapsed();
     return render();
   }
-  const t = e.target.closest("[data-refresh],[data-edit],[data-review],[data-approve],[data-unapprove],[data-open],[data-cancel]");
+  const t = e.target.closest("[data-refresh],[data-pending],[data-edit],[data-review],[data-approve],[data-unapprove],[data-open],[data-cancel]");
   if (!t) return;
   e.preventDefault();
   const d = t.dataset;
   if (d.refresh) return guard(async () => { t.disabled = true; t.textContent = "refreshing…"; await api("POST", `/api/repos/${d.refresh}/refresh`); await load(); });
+  if (d.pending) return reviewPending(+d.pending);
   if (d.edit) return openRepoDialog(data.repos.find((r) => r.repo.id == d.edit).repo);
   if (d.open) return guard(() => showReview(+d.open));
   if (d.cancel) return guard(async () => { await api("POST", `/api/reviews/${d.cancel}/cancel`); await load(); });
@@ -330,9 +332,10 @@ $("#refreshAll").onclick = () => guard(async () => {
   await load();
 });
 
-$("#reviewPending").onclick = () => guard(async () => {
+// MRs that need a review (new, updated, replies) and have no fresh one; one repo or all of them
+const reviewPending = (repoId = null) => guard(async () => {
   const todo = [];
-  for (const { repo, mrs } of data.repos)
+  for (const { repo, mrs } of data.repos.filter((r) => repoId == null || r.repo.id == repoId))
     for (const m of mrs) {
       const fresh = m.review && m.review.status !== "failed" && !m.review.stale;
       if (["full", "follow-up", "replies"].includes(m.mode) && !fresh) todo.push([repo.id, m.iid]);
@@ -342,6 +345,7 @@ $("#reviewPending").onclick = () => guard(async () => {
   for (const [repo, iid] of todo) await api("POST", `/api/repos/${repo}/mrs/${iid}/review`, {});
   await load();
 });
+$("#reviewPending").onclick = () => reviewPending();
 
 // ---------- repo dialog ----------
 let editingRepo = null;
