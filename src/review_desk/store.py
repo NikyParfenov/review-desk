@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS reviews (
   error TEXT,
   run_dir TEXT,
   created_at REAL NOT NULL,
-  finished_at REAL
+  finished_at REAL,
+  verdict_url TEXT NOT NULL DEFAULT ''   -- the GitLab note that carried the verdict + summary ('' = not posted)
 );
 CREATE TABLE IF NOT EXISTS findings (
   id INTEGER PRIMARY KEY,
@@ -77,7 +78,8 @@ class Store:
         with self.lock:
             self.db.executescript(SCHEMA)
             for table, col in (("repos", "skill"), ("repos", "codex_skill"), ("repos", "jira_url"),  # older DBs
-                               ("repos", "jira_email"), ("repos", "jira_keys"), ("reviews", "skill")):
+                               ("repos", "jira_email"), ("repos", "jira_keys"), ("reviews", "skill"),
+                               ("reviews", "verdict_url")):
                 if col not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
             # a server restart kills running agent processes

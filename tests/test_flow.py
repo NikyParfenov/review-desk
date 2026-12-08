@@ -974,3 +974,39 @@ async def test_line_comments_mode_posts_the_verdict_even_without_lineless_findin
     assert svc.preview(rid, "inline")["general"] == ""  # everything is posted: no verdict on its own
     await svc.publish(rid, "inline")
     assert posted == []
+
+
+async def test_verdict_alone_is_published_once_and_reset_when_deleted(env):
+    """No findings at all: the verdict and summary can still go out, in either mode, but only once."""
+    svc, store, posted = env["svc"], env["store"], env["posted"]
+    rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
+    store.set_review(rid, status="done", result=json.dumps({"verdict": "approve", "summary": "All good."}))
+    for mode in ("single", "inline"):
+        assert svc.preview(rid, mode) == {"inline": [], "general": "✅ **Verdict: Approve**\n\nAll good.", "thread": False}
+    report = await svc.publish(rid, "single")
+    assert [p.rsplit("/", 1)[1] for p, _ in posted] == ["notes"] and report["general"].endswith("#note_102")
+    assert store.review(rid)["verdict_url"] == report["general"]
+    assert next(m for m in svc.overview()[0]["mrs"] if m["iid"] == 7)["review"]["verdict_url"]  # table: Posted
+    posted.clear()
+    assert svc.preview(rid, "single")["general"] == ""
+    await svc.publish(rid, "inline")
+    assert posted == []
+    # the note was deleted in GitLab (fake discussions don't contain note 102): it can go out again
+    await svc.sync_posted(rid)
+    assert store.review(rid)["verdict_url"] == ""
+    assert svc.preview(rid, "single")["general"].startswith("✅")
+
+
+async def test_verdict_is_not_repeated_with_later_findings(env):
+    svc, store, posted = env["svc"], env["store"], env["posted"]
+    rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
+    store.set_review(rid, status="done", result=json.dumps({"verdict": "request_changes", "summary": "S."}))
+    store.add_findings(rid, [{"severity": "important", "file": None, "line": None, "side": "new", "title": "t",
+                              "body": "First.", "dropped": False},
+                             {"severity": "minor", "file": None, "line": None, "side": "new", "title": "t",
+                              "body": "Later.", "dropped": False}])
+    later = store.findings(rid)[1]["id"]
+    store.update_finding(later, {"selected": 0})
+    await svc.publish(rid, "single")
+    store.update_finding(later, {"selected": 1})
+    assert svc.preview(rid, "single")["general"] == "🟡 **Minor**\n- Later."

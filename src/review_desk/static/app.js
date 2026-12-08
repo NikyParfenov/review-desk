@@ -96,8 +96,9 @@ function commentsCell(m) {
   if (r.status === "failed") return `<a href="#" data-open="${r.id}">details</a>`;
   const c = r.counts || {};
   const n = (c.critical ?? 0) + (c.important ?? 0) + (c.minor ?? 0);
+  const posted = r.posted || (r.verdict_url ? 1 : 0); // findings, or just the verdict of a review without any
   const counts = `<span class="counts"><span class="sev-c">🔴 ${c.critical ?? 0}</span><span class="sev-i">🟠 ${c.important ?? 0}</span><span class="sev-m">🟡 ${c.minor ?? 0}</span></span> `; // zeros too: the column always reads the same
-  return `<div class="cmts">${counts}<button class="small ${r.posted ? "posted" : ""}" data-open="${r.id}" title="${r.posted ? `Posted to GitLab: ${r.posted} of ${n} comment${n === 1 ? "" : "s"}` : `Open the review: ${n} comment${n === 1 ? "" : "s"}, nothing posted yet`}">${r.posted ? "Posted" : "Open"}</button></div>`;
+  return `<div class="cmts">${counts}<button class="small ${posted ? "posted" : ""}" data-open="${r.id}" title="${posted ? (r.posted ? `Posted to GitLab: ${r.posted} of ${n} comment${n === 1 ? "" : "s"}` : "Verdict posted to GitLab") : `Open the review: ${n} comment${n === 1 ? "" : "s"}, nothing posted yet`}">${posted ? "Posted" : "Open"}</button></div>`;
 }
 
 // collapsed repo cards and project groups, remembered across reloads
@@ -454,7 +455,8 @@ async function showReview(id, quiet = false) {
   }
   $("#detailBody").innerHTML = html;
   $("#detailBody").scrollTop = scroll;
-  $("#publishBar").classList.toggle("hidden", r.status !== "done" || !findings.length);
+  // no findings: the verdict and summary alone can still be posted (once)
+  $("#publishBar").classList.toggle("hidden", r.status !== "done" || (!findings.length && !hasVerdict(r)));
   updateSelCount();
 }
 
@@ -517,13 +519,22 @@ function findingCard(f) {
 // how to publish: "inline" = line comments (+ one comment for findings without a line), "single" = one comment
 let postMode = localStorage.getItem("postMode") === "single" ? "single" : "inline";
 
+// the verdict + summary open the general comment until they are posted
+const hasVerdict = (r) => ["approve", "request_changes"].includes(r.result?.verdict);
+
 function updateSelCount() {
   $("#postMode").querySelectorAll("[data-post]").forEach((b) => b.classList.toggle("on", b.dataset.post === postMode));
   if (!detail) return;
   const sel = detail.findings.filter((f) => f.selected && !f.posted_url);
   const inl = postMode === "inline" ? sel.filter((f) => f.file && f.line).length : 0;
-  $("#selCount").textContent = postMode === "single" ? `selected: ${sel.length}, in one comment`
-    : `selected: ${sel.length} (${inl} on lines${sel.length - inl ? `, ${sel.length - inl} without a line → one general comment` : ""})`;
+  const verdict = hasVerdict(detail.review) && !detail.review.verdict_url;
+  if (!sel.length) {
+    $("#selCount").textContent = verdict ? "verdict and summary only" : "nothing new to post";
+    return;
+  }
+  const v = verdict ? "verdict + " : "";
+  $("#selCount").textContent = postMode === "single" ? `selected: ${sel.length}, ${v}all in one comment`
+    : `selected: ${sel.length} (${inl} on lines${sel.length - inl || verdict ? `, ${v}${sel.length - inl} without a line → one general comment` : ""})`;
 }
 $("#postMode").onclick = (e) => {
   const b = e.target.closest("[data-post]");
@@ -562,7 +573,7 @@ $("#previewBtn").onclick = () => guard(async () => {
     : postMode === "single" ? "" : '<p class="muted">No line comments.</p>';
   $("#generalBody").value = p.general;
   $("#asThread").checked = p.thread;
-  $("#threadHint").textContent = p.thread ? "on: it has an important or critical finding" : "off: minor findings only";
+  $("#threadHint").textContent = p.thread ? "on: it has an important or critical finding" : "off: no important or critical finding";
   $("#publishDialog").showModal();
 });
 $("#cancelPublish").onclick = () => $("#publishDialog").close();

@@ -285,26 +285,23 @@ class Service:
         inline = [f for f in chosen if f["file"] and f["line"]]
         return inline, [f for f in chosen if f not in inline]
 
-    def _general_body(self, review_id: int, inline: list[dict], general: list[dict]) -> str:
-        """The general MR comment: the review's verdict and summary (as the panel shows them), then the findings that
-        are not posted on a line. Empty when there is nothing new to publish, so the verdict is not posted twice."""
-        if not inline and not general:
+    def _verdict_header(self, review_id: int) -> str:
+        """The review's verdict and summary (as the panel shows them), once per review: '' after it was posted."""
+        review = self.store.review(review_id) or {}
+        res = review.get("result") or {}
+        if review.get("verdict_url") or res.get("verdict") not in VERDICT_LINE:
             return ""
-        res = (self.store.review(review_id) or {}).get("result") or {}
-        parts = []
-        if res.get("verdict") in VERDICT_LINE:
-            parts.append(VERDICT_LINE[res["verdict"]])
-        summary = res.get("summary") or res.get("summary_en")  # older reviews used summary_en
-        if summary and summary.strip():
-            parts.append(summary.strip())
-        if general:
-            parts.append(general_note(general))
-        return "\n\n".join(parts)
+        summary = (res.get("summary") or res.get("summary_en") or "").strip()  # older reviews used summary_en
+        return VERDICT_LINE[res["verdict"]] + (f"\n\n{summary}" if summary else "")
+
+    def _general_body(self, review_id: int, general: list[dict]) -> str:
+        """The general MR comment: the verdict header (until it is posted), then the findings not posted on a line."""
+        return "\n\n".join(p for p in (self._verdict_header(review_id), general_note(general) if general else "") if p)
 
     def preview(self, review_id: int, mode: str) -> dict:
         inline, general = self._split(review_id, mode)
         return {"inline": [{"id": f["id"], "where": location(f), "body": inline_body(f)} for f in inline],
-                "general": self._general_body(review_id, inline, general), "thread": thread_by_default(general)}
+                "general": self._general_body(review_id, general), "thread": thread_by_default(general)}
 
     async def publish(self, review_id: int, mode: str, general_override: str | None = None,
                       as_thread: bool | None = None) -> dict:
@@ -329,12 +326,14 @@ class Service:
                 except Exception as e:
                     self.store.update_finding(f["id"], {"post_error": str(e)})
                     report["inline"].append({"id": f["id"], "error": str(e)})
-            body = general_override if general_override is not None else self._general_body(review_id, inline, general)
+            body = general_override if general_override is not None else self._general_body(review_id, general)
             if body.strip():
                 thread = thread_by_default(general) if as_thread is None else as_thread
                 url = await (gl.post_thread if thread else gl.post_note)(review["iid"], body)
                 for f in general:
                     self.store.update_finding(f["id"], {"posted_url": url, "post_error": None})
+                if self._verdict_header(review_id):
+                    self.store.set_review(review_id, verdict_url=url)
                 report["general"] = url
             await self._refresh_mr(repo, gl, review["iid"])
         return report
@@ -357,10 +356,12 @@ class Service:
         if not review:
             raise ServiceError("review not found")
         posted = [f for f in self.store.findings(review_id) if f["posted_url"]]
-        if not posted:
+        if not posted and not review.get("verdict_url"):
             return 0
         async with self.provider(self.repo(review["repo_id"])) as gl:
             alive = {str(n.get("id")) for d in await gl.discussions(review["iid"]) for n in d["notes"]}
+        if review.get("verdict_url") and review["verdict_url"].rpartition("#note_")[2] not in alive:
+            self.store.set_review(review_id, verdict_url="")
         gone = [f for f in posted if f["posted_url"].rpartition("#note_")[2] not in alive]
         for f in gone:
             self.store.update_finding(f["id"], {"posted_url": None,
