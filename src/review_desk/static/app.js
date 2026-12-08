@@ -120,6 +120,7 @@ function repoCard({ repo, mrs, has_token, refreshing }) {
       <span class="muted">${summary}</span>
       ${has_token ? "" : '<span class="badge b-error">no token</span>'}
       <span class="grow"></span>
+      ${repoDefaults(repo)}
       <button class="small" data-refresh="${repo.id}" ${refreshing ? "disabled" : ""}>${refreshing ? "refreshing…" : "Refresh"}</button>
       <button class="small" data-edit="${repo.id}">Settings</button>
     </div>
@@ -225,6 +226,27 @@ function backendSelect(repo, m) {
   return `<select class="small" data-backend="${repo.id}:${m.iid}">${avail.map((b) =>
     `<option value="${b}" ${b === def ? "selected" : ""}>${BACKEND_NAME[b]}</option>`).join("")}</select>`;
 }
+
+// the repo's default agent and method, saved at once; rows without their own pick follow it
+function repoDefaults(repo) {
+  const avail = data.backends || [];
+  if (!avail.length) return "";
+  const backend = avail.includes(repo.backend) ? repo.backend : avail[0];
+  const agent = avail.length > 1
+    ? `<select class="small" data-repo-backend="${repo.id}" title="Default agent for this repository">${avail.map((b) =>
+        `<option value="${b}" ${b === backend ? "selected" : ""}>${BACKEND_NAME[b]}</option>`).join("")}</select>`
+    : "";
+  const method = `<select class="small skill" data-repo-skill="${repo.id}" data-for="${backend}" title="Default review method for ${BACKEND_NAME[backend]} in this repository">${skillOptions(repo[SKILL_FIELD[backend]] || "", backend)}</select>`;
+  return `<span class="repo-defaults" title="Defaults for new reviews"><span class="muted">Default</span>${agent}${method}</span>`;
+}
+
+document.addEventListener("change", (e) => {
+  const s = e.target.closest("[data-repo-backend],[data-repo-skill]");
+  if (!s) return;
+  const id = s.dataset.repoBackend || s.dataset.repoSkill;
+  const body = s.dataset.repoBackend ? { backend: s.value } : { [SKILL_FIELD[s.dataset.for]]: s.value };
+  guard(async () => { await api("PATCH", `/api/repos/${id}/defaults`, body); await load(); });
+});
 
 // the method list belongs to the row's agent: switching Claude/Codex swaps it
 function skillSelect(repo, m) {

@@ -175,3 +175,6 @@ fieldset.jira { border: 1px solid var(--line); border-radius: 8px; padding: 8px 
 fieldset.jira legend { font-size: 13px; color: var(--muted); padding: 0 4px; }
 .tk-list ul { margin: 4px 0 10px; padding-left: 20px; }
 .tk-list.missing b { color: var(--warn, #b7791f); }
+.repo-defaults { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; }
+.repo-defaults .muted { font-size: 12px; }
+.repo-defaults select.skill { max-width: 170px; text-overflow: ellipsis; }

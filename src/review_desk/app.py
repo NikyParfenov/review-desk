@@ -6,10 +6,10 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import config, keychain
-from .agents.runner import available_backends
+from .agents.runner import BACKENDS, available_backends
 from .agents.skills import list_codex_skills, list_skills
 from .providers.jira import normalize_jira_url
 from .service import Service, ServiceError
@@ -39,6 +39,14 @@ class RepoIn(BaseModel):
     jira_keys: str = ""
     token: str | None = None  # stored in keychain, never in the DB
     jira_token: str | None = None  # same: Keychain only
+
+
+class RepoDefaultsIn(BaseModel):
+    """Default agent and review method, changed from the repo header. Unknown keys are refused."""
+    model_config = {"extra": "forbid"}
+    backend: str | None = None
+    skill: str | None = Field(None, max_length=200)
+    codex_skill: str | None = Field(None, max_length=200)
 
 
 class ReviewIn(BaseModel):
@@ -144,6 +152,17 @@ def create_app(service: Service | None = None) -> FastAPI:
         repo_id = svc(req).store.add_repo(data)
         save_tokens(repo_id, body, data)
         return {"id": repo_id}
+
+    @app.patch("/api/repos/{repo_id}/defaults")
+    def patch_repo_defaults(repo_id: int, body: RepoDefaultsIn, req: Request):
+        store = svc(req).store
+        if not store.repo(repo_id):
+            raise HTTPException(404, "repo not found")
+        data = {k: v.strip() for k, v in body.model_dump(exclude_none=True).items()}
+        if "backend" in data and data["backend"] not in BACKENDS:
+            raise HTTPException(400, f"backend must be one of {', '.join(BACKENDS)}")
+        store.update_repo(repo_id, data)
+        return {"ok": True}
 
     @app.put("/api/repos/{repo_id}")
     def update_repo(repo_id: int, body: RepoIn, req: Request):

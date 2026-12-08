@@ -56,7 +56,7 @@ The server listens on 127.0.0.1 only and rejects requests with a foreign `Host` 
 | Token | separate personal access token: `api` (comments, approve) + `read_repository` (https clone). Stored in the Keychain |
 | Review rules | repo-specific instructions appended to the prompt (ticket format, out-of-scope repos) |
 | Jira (optional) | Jira Cloud URL, email, API token (Keychain, shared per site+email), project keys. Tickets found in the branch, title or commits (up to 3) are checked: done / missing / beyond the ticket |
-| Review method (per agent) | Built-in, or a skill, set separately for Claude (its plugins, `~/.claude/skills`) and Codex (`~/.codex/skills`, `~/.agents/skills`). Lists show descriptions; "Other…" takes any name. Each MR row has its own method select that follows the row's agent |
+| Review method (per agent) | Built-in, or a skill, set separately for Claude (its plugins, `~/.claude/skills`) and Codex (`~/.codex/skills`, `~/.agents/skills`). Lists show descriptions; "Other…" takes any name. The repo header has the default agent and method too (saved at once); each MR row has its own selects for one run |
 
 ## Settings
 

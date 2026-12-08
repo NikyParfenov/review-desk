@@ -852,3 +852,27 @@ async def test_diff_stats_failure_does_not_break_refresh(env, monkeypatch):
     monkeypatch.setattr(gitcache.GitCache, "diff_stats", lambda self, b, h: (_ for _ in ()).throw(RuntimeError("x")))
     states = await env["svc"].refresh_repo(env["repo_id"])
     assert next(s for s in states if s["iid"] == 7)["diff_stats"] is None
+
+
+# ---------- review defaults from the repo header ----------
+
+async def test_repo_review_defaults_can_be_patched_alone(env):
+    """The header changes the default agent and method without the whole settings form (no token, no URL)."""
+    rid = env["repo_id"]
+    before = env["store"].repo(rid)
+    async with await _client(env) as c:
+        r = await c.patch(f"/api/repos/{rid}/defaults", json={"backend": "codex", "codex_skill": "review-agent"},
+                          headers={"Origin": "http://127.0.0.1:8765"})
+        assert r.status_code == 200, r.text
+        repo = env["store"].repo(rid)
+        assert (repo["backend"], repo["codex_skill"], repo["skill"]) == ("codex", "review-agent", before["skill"])
+        assert {k: repo[k] for k in ("base_url", "path", "instructions")} == \
+               {k: before[k] for k in ("base_url", "path", "instructions")}
+        r = await c.patch(f"/api/repos/{rid}/defaults", json={"skill": ""}, headers={"Origin": "http://127.0.0.1:8765"})
+        assert r.status_code == 200 and env["store"].repo(rid)["skill"] == ""
+        for bad in ({"backend": "gpt"}, {"skill": "x" * 300}, {"base_url": "https://evil"}):
+            r = await c.patch(f"/api/repos/{rid}/defaults", json=bad, headers={"Origin": "http://127.0.0.1:8765"})
+            assert r.status_code in (400, 422), bad
+        assert env["store"].repo(rid)["base_url"] == before["base_url"]
+        r = await c.patch("/api/repos/999/defaults", json={"backend": "claude"}, headers={"Origin": "http://127.0.0.1:8765"})
+        assert r.status_code == 404
