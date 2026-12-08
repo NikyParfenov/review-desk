@@ -309,9 +309,13 @@ async def test_settings_are_validated(env):
     with pytest.raises(service_mod.ServiceError):
         await env["svc"].update_settings({"concurrency": 0})
     with pytest.raises(service_mod.ServiceError):
-        await env["svc"].update_settings({"merged_days": 30})
-    await env["svc"].update_settings({"merged_days": 3})
-    assert env["svc"].settings["merged_days"] == 3
+        await env["svc"].update_settings({"merged_days": 31})
+    await env["svc"].update_settings({"merged_days": 30})
+    assert env["svc"].settings["merged_days"] == 30
+
+
+def test_merged_days_default_is_5():
+    assert config.DEFAULTS["merged_days"] == 5
 
 
 def test_token_cache_reads_keychain_once_and_follows_updates(monkeypatch):

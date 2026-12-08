@@ -29,7 +29,7 @@ class ServiceError(Exception):
     pass
 
 
-MERGED_OPTIONS = (0, 3, 5, 7, 14)  # 0 = don't show merged MRs
+MERGED_OPTIONS = (0, 3, 5, 7, 14, 30)  # 0 = don't show merged MRs
 MERGED_WINDOW = 14  # read this many days of merged MRs from GitLab; the UI filters down to the chosen N
 MAX_CONCURRENCY = 10
 
