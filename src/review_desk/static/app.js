@@ -96,7 +96,7 @@ function commentsCell(m) {
   if (r.status === "failed") return `<a href="#" data-open="${r.id}">details</a>`;
   const c = r.counts || {};
   const n = (c.critical ?? 0) + (c.important ?? 0) + (c.minor ?? 0);
-  const counts = n ? `<span class="counts"><span class="sev-c">🔴 ${c.critical ?? 0}</span><span class="sev-i">🟠 ${c.important ?? 0}</span><span class="sev-m">🟡 ${c.minor ?? 0}</span></span> ` : "";
+  const counts = `<span class="counts"><span class="sev-c">🔴 ${c.critical ?? 0}</span><span class="sev-i">🟠 ${c.important ?? 0}</span><span class="sev-m">🟡 ${c.minor ?? 0}</span></span> `; // zeros too: the column always reads the same
   return `<div class="cmts">${counts}<button class="small ${r.posted ? "posted" : ""}" data-open="${r.id}" title="${r.posted ? `Posted to GitLab: ${r.posted} of ${n} comment${n === 1 ? "" : "s"}` : `Open the review: ${n} comment${n === 1 ? "" : "s"}, nothing posted yet`}">${r.posted ? "Posted" : "Open"}</button></div>`;
 }
 
