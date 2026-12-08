@@ -176,7 +176,8 @@ async def test_review_publish_and_approve(env, monkeypatch):
     assert disc["position"]["head_sha"] == env["head2"] and disc["position"]["new_line"] == 2
     assert disc["body"].startswith("🟠 **Important**")
     note = next(b for p, b in posted if p.endswith("/notes"))["body"]  # minor only: a plain comment by default
-    assert "Add a test" in note and "Magic" not in note and "Verdict" not in note  # only findings without a line
+    assert "Add a test" in note and "Magic" not in note  # only findings without a line
+    assert note.startswith("❌ **Verdict: Request changes**\n\nLooks fine overall.\n\n")  # the conclusion on top
 
     # already-posted findings are not posted twice
     posted.clear()
@@ -372,7 +373,7 @@ async def test_single_message_mode_posts_everything_in_one_comment(env):
     with pytest.raises(service_mod.ServiceError, match="mode"):
         svc.preview(rid, "both")
     assert svc.preview(rid, "single")["general"].startswith("❌ **Verdict: Request changes**\n\nThanks, mostly fine.\n\n🟠")
-    assert "Verdict" not in svc.preview(rid, "inline")["general"]  # line comments: no verdict in the leftover note
+    assert svc.preview(rid, "inline")["general"].startswith("❌ **Verdict: Request changes**\n\nThanks")
     report = await svc.publish(rid, "single")
     assert report["inline"] == [] and report["general"]
     # an important finding inside: a resolvable thread by default; no versions call
@@ -956,3 +957,20 @@ async def test_general_comment_thread_default_and_override(env):
     assert await publish("critical") == (True, ["discussions"])
     assert (await publish("critical", as_thread=False))[1] == ["notes"]
     assert (await publish("minor", as_thread=True))[1] == ["discussions"]
+
+
+async def test_line_comments_mode_posts_the_verdict_even_without_lineless_findings(env):
+    """All findings on lines: the verdict and summary still go to the MR as one general comment, once."""
+    svc, store, posted = env["svc"], env["store"], env["posted"]
+    rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
+    store.set_review(rid, status="done", result=json.dumps({"verdict": "approve", "summary": "Clean change."}))
+    store.add_findings(rid, [{"severity": "minor", "file": "app.py", "line": 2, "side": "new", "title": "t",
+                              "body": "Nit.", "dropped": False}])
+    assert svc.preview(rid, "inline")["general"] == "✅ **Verdict: Approve**\n\nClean change."
+    report = await svc.publish(rid, "inline")
+    note = next(b for p, b in posted if p.endswith("/notes"))["body"]  # verdict and summary only: a plain comment
+    assert note == "✅ **Verdict: Approve**\n\nClean change." and report["general"]
+    posted.clear()
+    assert svc.preview(rid, "inline")["general"] == ""  # everything is posted: no verdict on its own
+    await svc.publish(rid, "inline")
+    assert posted == []

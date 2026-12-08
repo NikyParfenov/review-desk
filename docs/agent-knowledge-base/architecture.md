@@ -37,7 +37,9 @@ flowchart LR
    Verdict for full/follow-up is recomputed from live findings. Worktree removed; logs stay in the run dir.
 5. User edits / selects findings, picks one post mode for the review → preview → publish. "Line comments": findings
    with file+line become discussions positioned on the **reviewed** MR version (matched by head SHA), the rest go into
-   one general comment. "One message": all findings in one general comment, `file:line` as text, opened by the verdict line (✅ Approve / ❌ Request changes) and the verdict summary. The general
+   one general comment. "One message": all findings in one general comment, `file:line` as text. In both modes the
+   general comment opens with the verdict line (✅ Approve / ❌ Request changes) and the verdict summary, and is posted
+   whenever something new is published (so with Line comments it can hold only the verdict). The general
    comment is a resolvable thread when it holds an important/critical finding (checkbox to override), else a plain note.
    After posting, the MR's status is read again (New → No changes) without waiting for a Refresh. Posted ones are not reposted. Opening a
    review panel calls `sync-posted` (one discussions read): findings whose note no longer exists in GitLab lose
