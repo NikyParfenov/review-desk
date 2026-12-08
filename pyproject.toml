@@ -40,6 +40,9 @@ review-desk = "review_desk.app:main"
 asyncio_mode = "auto"
 testpaths = ["tests"]
 
+[tool.hatch.build.targets.sdist]
+exclude = ["docs/images"]  # README screenshots: GitHub only, kept out of the package
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"

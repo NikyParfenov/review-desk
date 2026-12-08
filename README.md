@@ -10,6 +10,11 @@ Nothing is posted or approved until you click.
 
 > **Status: v0.1-alpha.** Used daily on macOS with GitLab and Jira Cloud. Other platforms and providers are untested.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/overview-dark.png">
+  <img alt="Review Desk: merge requests across repositories with status, approvals, AI verdict and comment counts" src="docs/images/overview-light.png">
+</picture>
+
 ## Why
 
 AI review bots that post straight into the MR are noisy: every guess becomes a comment the author has to answer.
@@ -23,6 +28,33 @@ Review Desk keeps a human between the agent and the MR:
   Everything that talks to GitLab or Jira is plain Python in Review Desk.
 - **Optional Jira check.** Tickets found in the branch name, title or commits are fetched and the diff is checked
   against them: done / missing / beyond the ticket.
+
+## Screenshots
+
+All data in the screenshots is synthetic.
+
+**Review panel.** The MR description, the size of the change, the verdict with its summary and the architecture notes.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-panel-dark.png">
+  <img alt="Review panel with the MR description, diff stats, verdict and architecture notes" src="docs/images/review-panel-light.png">
+</picture>
+
+**Findings.** Select, re-grade and edit each one before anything is posted. Findings the agent dropped after
+verification stay one click away.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-findings-dark.png">
+  <img alt="Findings with severity, file and line, editable text and a list of dropped findings" src="docs/images/review-findings-light.png">
+</picture>
+
+**Publish.** A preview of exactly what goes to GitLab: line comments, then one general comment that opens with the
+verdict, posted as a resolvable thread when it carries an important or critical finding.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/publish-dialog-dark.png">
+  <img alt="Publish dialog with line comments, the general comment and the thread option" src="docs/images/publish-dialog-light.png">
+</picture>
 
 ## Requirements
 
