@@ -783,3 +783,43 @@ async def test_replies_mode_has_no_ticket_check_and_follow_up_does_not_repeat(en
     follow = build_prompt({"path": "g/x", "instructions": ""}, {**state, "mode": "follow-up"}, [], has_tickets=True)
     assert "Ticket check" not in replies
     assert "Ticket check" in follow and "already" in follow.split("## Ticket check")[1]
+
+
+# ---------- merged MRs, restart, defaults ----------
+
+def _row(svc, repo_id, iid):
+    return next(m for r in svc.overview() for m in r["mrs"] if r["repo"]["id"] == repo_id and m["iid"] == iid)
+
+
+async def test_merged_mr_hides_failed_review_but_keeps_done(env):
+    """A failed or interrupted review of an MR that is merged now is noise: nothing left to do about it."""
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    await svc.refresh_repo(rid)
+    failed = store.add_review(rid, 5, "x", "follow-up", "claude")
+    store.set_review(failed, status="failed", error="interrupted by restart")
+    assert _row(svc, rid, 5)["review"] is None
+    done = store.add_review(rid, 5, "x", "full", "claude")
+    store.set_review(done, status="done", result="{}")
+    assert _row(svc, rid, 5)["review"]["id"] == done
+    later = store.add_review(rid, 5, "x", "follow-up", "claude")
+    store.set_review(later, status="failed", error="interrupted by restart")
+    assert _row(svc, rid, 5)["review"]["id"] == done  # the last finished review, not the interrupted one
+    open_failed = store.add_review(rid, 7, "x", "full", "claude")
+    store.set_review(open_failed, status="failed", error="boom")
+    assert _row(svc, rid, 7)["review"]["status"] == "failed"  # an open MR still shows it: you may want to rerun
+
+
+def test_restart_marks_unfinished_reviews_with_finish_time(tmp_path):
+    from review_desk.store import Store
+    s = Store(tmp_path / "db.sqlite3")
+    running, queued = s.add_review(1, 1, "x", "full", "claude"), s.add_review(1, 2, "x", "full", "claude")
+    s.set_review(running, status="running")
+    s2 = Store(tmp_path / "db.sqlite3")  # the server starts again
+    for rid in (running, queued):
+        r = s2.review(rid)
+        assert r["status"] == "failed" and r["error"] == "interrupted by restart"
+        assert r["finished_at"] is not None  # elapsed must not grow forever
+
+
+def test_concurrency_default_is_5():
+    assert config.DEFAULTS["concurrency"] == 5

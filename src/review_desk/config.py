@@ -13,7 +13,7 @@ CONFIG_PATH = HOME / "config.json"
 
 DEFAULTS = {
     # how many agent runs at once (across all MRs); each is a separate claude/codex process
-    "concurrency": 3,
+    "concurrency": 5,
     "run_timeout_sec": 1800,
     # merged MRs shown by default: last N days (the UI switches 3/5/7/14/30; GitLab is read for max(14, N)); 0 = off
     "merged_days": 5,

@@ -82,7 +82,8 @@ class Store:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
             # a server restart kills running agent processes
             self.db.execute(
-                "UPDATE reviews SET status='failed', error='interrupted by restart' WHERE status IN ('queued','running')")
+                "UPDATE reviews SET status='failed', error='interrupted by restart', finished_at=? "
+                "WHERE status IN ('queued','running')", (time.time(),))
             self.db.commit()
 
     def _q(self, sql, args=()):
@@ -159,6 +160,11 @@ class Store:
     def latest_reviews(self) -> dict[tuple[int, int], dict]:
         rows = self._q("SELECT * FROM reviews WHERE id IN (SELECT MAX(id) FROM reviews GROUP BY repo_id, iid)")
         return {(r["repo_id"], r["iid"]): self._review_dict(r) for r in rows}
+
+    def latest_done_review(self, repo_id: int, iid: int) -> dict | None:
+        r = self._q("SELECT * FROM reviews WHERE repo_id=? AND iid=? AND status='done' ORDER BY id DESC LIMIT 1",
+                    (repo_id, iid)).fetchone()
+        return self._review_dict(r) if r else None
 
     def _review_dict(self, r) -> dict:
         d = dict(r)

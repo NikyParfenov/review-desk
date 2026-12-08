@@ -359,6 +359,9 @@ class Service:
             mrs = []
             for m in self.store.mrs(repo["id"]):
                 r = latest.get((repo["id"], m["iid"]))
+                if r and r["status"] == "failed" and m.get("mode") == "merged":
+                    # nothing left to do about a failed run once the MR is merged: show the last finished one
+                    r = self.store.latest_done_review(repo["id"], m["iid"])
                 if r:
                     counts = {s: 0 for s in SEVERITIES}
                     for f in self.store.findings(r["id"]):

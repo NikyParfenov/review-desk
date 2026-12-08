@@ -25,7 +25,7 @@ What is done, what is next, known debt.
 
 ## Tech debt
 
-- Review tasks die with the server (marked failed on restart).
+- Review tasks die with the server (marked failed on restart, with a finish time). Merged MRs hide such failures and show their last finished review.
 - No auth on the local API: binds to 127.0.0.1, rejects foreign Host and cross-site writes (no per-launch secret).
 
 ## Related
