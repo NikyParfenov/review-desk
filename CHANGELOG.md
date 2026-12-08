@@ -16,6 +16,8 @@ Initial public release.
   summary, once per review, and can go out alone when there are no findings
 - General comment as a resolvable thread when it carries an important or critical finding, with a switch
 - GitLab quick actions in posted text are escaped
+- Auto-refresh while the dashboard tab is visible (off / 5 / 15 / 30 min, default 15): only changed MRs are re-read
+  in full; each repo shows when it was last read
 - Optional Jira Cloud ticket check: keys from branch, title and commits; done / missing / beyond the ticket
 - Agent sandbox: read-only worktree, no network, no tokens, user plugins off by default, MR settings ignored
 - Tokens in the OS Keychain only; local API restricted to 127.0.0.1 with Host and Origin checks

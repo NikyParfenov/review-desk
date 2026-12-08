@@ -17,6 +17,9 @@ DEFAULTS = {
     "run_timeout_sec": 1800,
     # merged MRs shown by default: last N days (the UI switches 3/5/7/14/30; GitLab is read for max(14, N)); 0 = off
     "merged_days": 5,
+    # re-read GitLab every N minutes while the dashboard tab is open and visible (5 / 15 / 30); 0 = only by hand.
+    # Only MRs that changed since the last read are read in full; reviews are never started by it.
+    "auto_refresh_min": 15,
     "default_backend": "claude",
     "claude": {
         "bin": "claude",

@@ -115,8 +115,14 @@ def create_app(service: Service | None = None) -> FastAPI:
         s = svc(req)
         return {"repos": s.overview(), "concurrency": s.settings["concurrency"],
                 "merged_days": s.settings.get("merged_days") or 0,
+                "auto_refresh_min": s.settings.get("auto_refresh_min") or 0,
                 "backends": available_backends(s.settings),
                 "running": s.active, "queued": len(s.tasks) - s.active, "config_path": str(config.CONFIG_PATH)}
+
+    @app.post("/api/refresh-auto")
+    async def refresh_auto(req: Request):
+        """Pinged by a visible dashboard tab; the server decides which repos are due (see Service.auto_refresh)."""
+        return {"started": await svc(req).auto_refresh()}
 
     @app.patch("/api/settings")
     async def patch_settings(body: dict, req: Request):

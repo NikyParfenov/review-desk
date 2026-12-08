@@ -18,6 +18,8 @@
       <select id="concurrency"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label>
     <label class="ctl" title="Merged MRs where you were a reviewer, shown read-only at the bottom of each table">Show merged MRs
       <select id="mergedDays"><option value="0">don't show</option><option value="3">from the last 3 days</option><option value="5">from the last 5 days</option><option value="7">from the last 7 days</option><option value="14">from the last 14 days</option><option value="30">from the last 30 days</option></select></label>
+    <label class="ctl" title="Re-read GitLab while this tab is open and visible. Only MRs that changed are read in full; reviews are never started by it.">Auto-refresh
+      <select id="autoRefresh"><option value="0">off</option><option value="5">every 5 min</option><option value="15">every 15 min</option><option value="30">every 30 min</option></select></label>
     <button id="refreshAll">Refresh all</button>
     <button id="reviewPending">Review all pending</button>
     <button id="addRepo">+ Repository</button>

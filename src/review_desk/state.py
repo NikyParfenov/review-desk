@@ -104,6 +104,7 @@ async def mr_state(gl: GitLab, git: GitCache, iid: int, me: str, with_context: b
         "source_branch": mr["source_branch"],
         "target_branch": mr["target_branch"],
         "head_sha": mr["sha"],
+        "gl_updated_at": mr.get("updated_at"),  # quick refresh: same updated_at and head = nothing to re-read
         "base_sha": (mr.get("diff_refs") or {}).get("base_sha"),
         "changes_count": mr.get("changes_count"),
         "diff_stats": diff_stats,

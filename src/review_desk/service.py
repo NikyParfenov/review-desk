@@ -29,6 +29,7 @@ class ServiceError(Exception):
 MERGED_OPTIONS = (0, 3, 5, 7, 14, 30)  # 0 = don't show merged MRs
 MERGED_WINDOW = 14  # read this many days of merged MRs from GitLab; the UI filters down to the chosen N
 MAX_CONCURRENCY = 10
+AUTO_REFRESH_OPTIONS = (0, 5, 15, 30)  # minutes; 0 = only by hand
 REFRESH_AFTER_PUBLISH_SEC = 20  # re-reading the MR's status after posting gives up after this
 
 
@@ -95,6 +96,10 @@ class Service:
         self.tasks: dict[int, asyncio.Task] = {}
         self.refreshing: set[int] = set()
         self.transport = transport  # tests inject a fake GitLab
+        self.refreshed_at: dict[int, float] = {}  # repo id -> last successful refresh (this process)
+        self.refresh_errors: dict[int, str] = {}  # repo id -> why the last automatic refresh failed
+        self.auto_tried_at: dict[int, float] = {}  # repo id -> last automatic attempt, failed ones included
+        self.background: set[asyncio.Task] = set()  # automatic refreshes in flight
 
     # plumbing
     @asynccontextmanager
@@ -136,6 +141,10 @@ class Service:
             if patch["merged_days"] not in MERGED_OPTIONS:
                 raise ServiceError(f"merged_days must be one of {MERGED_OPTIONS}")
             clean["merged_days"] = patch["merged_days"]
+        if "auto_refresh_min" in patch:
+            if patch["auto_refresh_min"] not in AUTO_REFRESH_OPTIONS:
+                raise ServiceError(f"auto_refresh_min must be one of {AUTO_REFRESH_OPTIONS}")
+            clean["auto_refresh_min"] = patch["auto_refresh_min"]
         self.settings.update(clean)
         config.save_settings(clean)
         async with self.slots:  # a higher limit lets queued runs start right away
@@ -148,7 +157,9 @@ class Service:
         return r
 
     # MR lists
-    async def refresh_repo(self, repo_id: int) -> list[dict]:
+    async def refresh_repo(self, repo_id: int, quick: bool = False) -> list[dict]:
+        """Re-read the repo's MRs from GitLab. quick (automatic refresh): an open MR whose updated_at and head are what
+        we stored keeps its state and only re-reads approvals; merged rows we already have are kept as they are."""
         repo = self.repo(repo_id)
         self.refreshing.add(repo_id)
         try:
@@ -156,7 +167,15 @@ class Service:
                 me = await gl.me()
                 git = self.git(repo, gl)
                 listed = await gl.review_mrs(me)
+                known = {m["iid"]: m for m in self.store.mrs(repo_id)}
                 lim = asyncio.Semaphore(4)
+
+                def unchanged(m) -> dict | None:
+                    k = known.get(m["iid"])
+                    if quick and k and k.get("mode") not in ("error", "merged", "draft") and m.get("updated_at") \
+                            and k.get("gl_updated_at") == m["updated_at"] and k.get("head_sha") == m.get("sha"):
+                        return k
+                    return None
 
                 async def one(m):
                     if m.get("draft"):  # not analysed, but approvals are shown: a draft can be approved too
@@ -164,6 +183,11 @@ class Service:
                             approved_by = await self._approved_by(gl, m["iid"])
                         return {"iid": m["iid"], "title": m["title"], "url": m["web_url"], "draft": True,
                                 "author": m["author"]["username"], "created_at": m.get("created_at"), **merge_info(m), "mode": "draft",
+                                "approved_by": approved_by, "approved_by_me": me in approved_by}
+                    if k := unchanged(m):  # approvals don't move updated_at: read them anyway
+                        async with lim:
+                            approved_by = await self._approved_by(gl, m["iid"])
+                        return {**k, "title": m["title"], "url": m["web_url"], **merge_info(m),
                                 "approved_by": approved_by, "approved_by_me": me in approved_by}
                     async with lim:
                         try:
@@ -173,13 +197,41 @@ class Service:
                                     "author": m["author"]["username"], "created_at": m.get("created_at"), **merge_info(m), "mode": "error", "error": str(e),
                                     "approved_by_me": False}
                 states = list(await asyncio.gather(*(one(m) for m in listed)))
-                known = {m["iid"]: m for m in self.store.mrs(repo_id)}
                 states = [settle_conflicts(s, known.get(s["iid"])) for s in states]
-                states += await self._merged(gl, me)
+                states += await self._merged(gl, me, known if quick else None)
             self.store.replace_mrs(repo_id, states)
+            self.refreshed_at[repo_id] = time.time()
+            self.refresh_errors.pop(repo_id, None)
             return states
         finally:
             self.refreshing.discard(repo_id)
+
+    async def auto_refresh(self) -> list[int]:
+        """Called by an open, visible dashboard tab (about once a minute). Starts a quick refresh, in the background, of
+        every repo with a token whose last refresh is older than the chosen interval. Returns the repo ids started."""
+        minutes = self.settings.get("auto_refresh_min") or 0
+        if minutes <= 0:
+            return []
+        now, started = time.time(), []
+        for repo in self.store.repos():
+            rid = repo["id"]
+            last = max(self.refreshed_at.get(rid) or self.store.mrs_refreshed_at(rid) or 0, self.auto_tried_at.get(rid, 0))
+            if rid in self.refreshing or now - last < minutes * 60 - 30 or not keychain.has_token(rid):
+                continue
+
+            async def run(rid=rid):
+                try:
+                    await self.refresh_repo(rid, quick=True)
+                except Exception as e:  # shown next to the repo; the next round tries again
+                    self.refresh_errors[rid] = f"{type(e).__name__}: {e}"
+
+            self.auto_tried_at[rid] = now  # a failed attempt also waits a full interval before the next one
+
+            task = asyncio.create_task(run())
+            self.background.add(task)
+            task.add_done_callback(self.background.discard)
+            started.append(rid)
+        return started
 
     @staticmethod
     async def _approved_by(gl: GitLab, iid: int) -> list[str]:
@@ -188,7 +240,7 @@ class Service:
         except Exception:  # approval info is nice-to-have; don't drop the row
             return []
 
-    async def _merged(self, gl: GitLab, me: str) -> list[dict]:
+    async def _merged(self, gl: GitLab, me: str, known: dict | None = None) -> list[dict]:
         """MRs I review merged in the last MERGED_WINDOW days (the UI shows the chosen `merged_days` of them):
         lightweight read-only rows, one approvals call each; no git fetch, versions or discussions.
         GitLab filters by updated_after; merged_at is checked here."""
@@ -202,6 +254,9 @@ class Service:
         lim = asyncio.Semaphore(4)
 
         async def one(m):
+            k = (known or {}).get(m["iid"])
+            if k and k.get("mode") == "merged":
+                return k  # merged: nothing changes any more
             async with lim:
                 approved_by = await self._approved_by(gl, m["iid"])
             return {"iid": m["iid"], "title": m["title"], "url": m["web_url"], "draft": False,
@@ -447,7 +502,9 @@ class Service:
             out.append({"repo": repo, "has_token": keychain.has_token(repo["id"]),
                         "has_jira_token": jira and keychain.has_jira_token(jira_base(repo["jira_url"]),
                                                                            repo["jira_email"]),
-                        "refreshing": repo["id"] in self.refreshing, "mrs": mrs})
+                        "refreshing": repo["id"] in self.refreshing, "mrs": mrs,
+                        "refreshed_at": self.refreshed_at.get(repo["id"]) or self.store.mrs_refreshed_at(repo["id"]),
+                        "refresh_error": self.refresh_errors.get(repo["id"])})
         return out
 
     def review_detail(self, review_id: int) -> dict:

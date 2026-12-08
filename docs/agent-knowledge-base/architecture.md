@@ -25,6 +25,13 @@ flowchart LR
    [Glossary](glossary.md)), fetching MR refs into the cache clone. Drafts are listed, not computed.
    MRs merged in the last 14 days (`MERGED_WINDOW`) get light read-only rows: one `/approvals` call each, no
    git fetch, versions or discussions. The UI shows the last `merged_days` (3/5/7/14/30, default 5, switch in the header; 30 reads 30 days from GitLab) of them.
+   Auto-refresh (`auto_refresh_min`: off/5/15/30, default 15, switch in the header): a visible dashboard tab pings
+   `POST /api/refresh-auto` once a minute; `Service.auto_refresh` starts a background `refresh_repo(quick=True)` for
+   each repo with a token whose last refresh is older than the interval (several tabs don't multiply calls). Quick:
+   an open MR whose `updated_at` and head SHA match the stored `gl_updated_at` / `head_sha` keeps its state and only
+   re-reads `/approvals` (approvals don't move `updated_at`); merged rows already stored are kept. A failure shows
+   "auto-refresh failed" on the repo and waits a full interval. The Refresh buttons always read everything.
+   Auto-refresh never starts reviews.
 2. Review click → `reviews` row `queued` → asyncio task waits for a slot (`Service.slot`,
    limit `concurrency`, changeable at runtime from the header).
 3. Recompute state, `no-changes` ends here without an agent. Otherwise: detached worktree at head in

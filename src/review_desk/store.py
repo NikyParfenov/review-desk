@@ -132,6 +132,11 @@ class Store:
         self._q("INSERT OR REPLACE INTO mrs (repo_id, iid, state, updated_at) VALUES (?, ?, ?, ?)",
                 (repo_id, state["iid"], json.dumps(state), time.time()))
 
+    def mrs_refreshed_at(self, repo_id: int) -> float | None:
+        """When the repo's MR list was last written (survives restarts; None for a repo with no MRs yet)."""
+        r = self._q("SELECT MAX(updated_at) AS t FROM mrs WHERE repo_id=?", (repo_id,)).fetchone()
+        return r["t"] if r else None
+
     def mrs(self, repo_id: int) -> list[dict]:
         return [json.loads(r["state"]) for r in
                 self._q("SELECT state FROM mrs WHERE repo_id=? ORDER BY iid DESC", (repo_id,))]

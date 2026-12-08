@@ -108,7 +108,15 @@ const saveCollapsed = () => localStorage.setItem("collapsed", JSON.stringify([..
 const mergedVisible = (m) => m.mode !== "merged" ||
   (data.merged_days > 0 && Date.now() - new Date(m.merged_at) <= data.merged_days * 86400e3);
 
-function repoCard({ repo, mrs, has_token, refreshing }) {
+// "updated 7 min ago": how fresh the repo's GitLab data is (re-rendered by the regular poll)
+function ago(ts) {
+  if (!ts) return "";
+  const min = Math.floor((Date.now() / 1000 - ts) / 60);
+  const text = min < 1 ? "just now" : min < 60 ? `${min} min ago` : min < 1440 ? `${Math.floor(min / 60)} h ago` : `${Math.floor(min / 1440)} d ago`;
+  return `<span class="muted updated" title="GitLab last read ${esc(new Date(ts * 1000).toLocaleString())}">updated ${text}</span>`;
+}
+
+function repoCard({ repo, mrs, has_token, refreshing, refreshed_at, refresh_error }) {
   const key = `repo:${repo.id}`;
   const shown = mrs.filter(mergedVisible);
   const open = shown.filter((m) => m.mode !== "merged");
@@ -122,6 +130,8 @@ function repoCard({ repo, mrs, has_token, refreshing }) {
       <div class="repo-title"><b>${esc(repo.name)}</b> <span class="muted">${esc(repo.path)}</span></div>
       <span class="muted">${summary}</span>
       ${has_token ? "" : '<span class="badge b-error">no token</span>'}
+      ${refreshing ? "" : ago(refreshed_at)}
+      ${refresh_error ? `<span class="badge b-error" title="${esc(refresh_error)}">auto-refresh failed</span>` : ""}
       <span class="grow"></span>
       ${repoDefaults(repo)}
       <button class="small" data-refresh="${repo.id}" ${refreshing ? "disabled" : ""}>${refreshing ? "refreshing…" : "Refresh"}</button>
@@ -146,6 +156,7 @@ function render() {
   $("#runinfo").textContent = parts.join(" · ");
   if ($("#concurrency")) $("#concurrency").value = data.concurrency;
   if ($("#mergedDays")) $("#mergedDays").value = data.merged_days;
+  if ($("#autoRefresh")) $("#autoRefresh").value = data.auto_refresh_min;
   $("#empty").classList.toggle("hidden", data.repos.length > 0);
   const groups = new Map();
   for (const r of data.repos) {
@@ -330,6 +341,21 @@ document.addEventListener("click", (e) => {
 const setSetting = (patch) => guard(async () => { await api("PATCH", "/api/settings", patch); await load(); });
 if ($("#concurrency")) $("#concurrency").onchange = (e) => setSetting({ concurrency: +e.target.value });
 if ($("#mergedDays")) $("#mergedDays").onchange = (e) => setSetting({ merged_days: +e.target.value });
+if ($("#autoRefresh")) $("#autoRefresh").onchange = (e) => guard(async () => {
+  await api("PATCH", "/api/settings", { auto_refresh_min: +e.target.value });
+  await load();
+  autoRefresh();
+});
+
+// auto-refresh: only while this tab is visible. The server decides which repos are due (their own interval) and
+// refreshes them in the background, so several open tabs don't multiply GitLab calls.
+async function autoRefresh() {
+  if (document.visibilityState !== "visible" || !data?.auto_refresh_min) return;
+  const { started } = await api("POST", "/api/refresh-auto").catch(() => ({ started: [] }));
+  if (started.length) load().catch(() => {}); // shows "refreshing…"; the fast poll picks up the result
+}
+setInterval(autoRefresh, 60000);
+document.addEventListener("visibilitychange", autoRefresh); // back to the tab: catch up at once
 
 $("#refreshAll").onclick = () => guard(async () => {
   await Promise.allSettled(data.repos.filter((r) => r.has_token).map((r) => api("POST", `/api/repos/${r.repo.id}/refresh`)));
@@ -611,4 +637,4 @@ $("#themeToggle").onclick = () => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paintThemeButton);
 paintThemeButton();
 
-loadSkills().then(() => guard(load));
+loadSkills().then(() => guard(load)).then(autoRefresh);

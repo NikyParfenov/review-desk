@@ -66,7 +66,8 @@ def env(tmp_path, monkeypatch):
     ]
     mr = {"iid": 7, "title": "Fix f", "web_url": "https://gl/x/-/merge_requests/7", "draft": False, "created_at": "2026-11-30T00:00:00Z",
           "author": {"username": "alice"}, "source_branch": "feat", "target_branch": "main", "sha": head2,
-          "diff_refs": {"base_sha": base}, "changes_count": "1", "has_conflicts": True, "detailed_merge_status": "conflict", "description": "TICKET-1", "reviewers": [{"username": ME}]}
+          "diff_refs": {"base_sha": base}, "changes_count": "1", "has_conflicts": True, "detailed_merge_status": "conflict", "description": "TICKET-1", "reviewers": [{"username": ME}],
+          "updated_at": "2026-12-03T00:00:00Z"}
     discussions = [{"id": "d1", "notes": [
         {"id": 1, "system": False, "author": {"username": ME}, "created_at": "2026-12-02T00:00:00Z", "body": "why 2?",
          "resolvable": True, "resolved": False, "position": {"new_path": "app.py", "new_line": 2}}]}]
@@ -1142,3 +1143,85 @@ async def test_a_stalled_status_refresh_does_not_hold_publish(env, monkeypatch):
     monkeypatch.setattr(service_mod, "REFRESH_AFTER_PUBLISH_SEC", 0.05)
     report = await asyncio.wait_for(svc.publish(review, "single"), 5)
     assert report["general"]
+
+
+
+async def test_quick_refresh_reads_only_changed_mrs(env):
+    """Auto-refresh: an MR whose updated_at and head are unchanged keeps its state; only approvals are re-read."""
+    svc, store, rid, mr, requested = env["svc"], env["store"], env["repo_id"], env["mr"], env["requested"]
+    await svc.refresh_repo(rid)
+    full_calls = lambda: [p for _, p in requested if "merge_requests/7/" in p and not p.endswith("/approvals")]
+    requested.clear()
+    await svc.refresh_repo(rid, quick=True)
+    assert full_calls() == [] and any(p.endswith("merge_requests/7/approvals") for _, p in requested)
+    assert store.mr(rid, 7)["mode"] == "follow-up" and store.mr(rid, 7)["my_open_threads"] == ["d1"]
+    assert not any("merge_requests/5/" in p for _, p in requested)  # merged rows don't change: reused
+    mr["title"] = "Fix f (renamed)"  # list fields are taken fresh even when the rest is reused
+    await svc.refresh_repo(rid, quick=True)
+    assert store.mr(rid, 7)["title"] == "Fix f (renamed)"
+    requested.clear()
+    mr["updated_at"] = "2026-12-04T00:00:00Z"  # a reply, a push, an edit: read it all again
+    await svc.refresh_repo(rid, quick=True)
+    assert full_calls()
+    requested.clear()
+    await svc.refresh_repo(rid)  # the Refresh button always reads everything
+    assert full_calls()
+
+
+async def test_auto_refresh_respects_the_interval(env, monkeypatch):
+    svc, rid = env["svc"], env["repo_id"]
+    monkeypatch.setattr(service_mod.keychain, "has_token", lambda *_: True)
+    svc.settings["auto_refresh_min"] = 0
+    assert await svc.auto_refresh() == []
+    svc.settings["auto_refresh_min"] = 15
+    started = await svc.auto_refresh()
+    assert started == [rid]
+    await asyncio.gather(*svc.background)
+    assert svc.refreshed_at[rid] and svc.refresh_errors.get(rid) is None
+    assert await svc.auto_refresh() == []  # refreshed just now
+    svc.refreshed_at[rid] -= 15 * 60
+    svc.auto_tried_at[rid] -= 15 * 60
+    assert await svc.auto_refresh() == [rid]
+    await asyncio.gather(*svc.background)
+    row = next(r for r in svc.overview() if r["repo"]["id"] == rid)
+    assert row["refreshed_at"] and row["refresh_error"] is None
+
+
+async def test_auto_refresh_failure_is_reported(env, monkeypatch):
+    svc, rid = env["svc"], env["repo_id"]
+    monkeypatch.setattr(service_mod.keychain, "has_token", lambda *_: True)
+    svc.settings["auto_refresh_min"] = 5
+
+    async def boom(*a, **k):
+        raise RuntimeError("gitlab down")
+
+    monkeypatch.setattr(svc, "refresh_repo", boom)
+    await svc.auto_refresh()
+    await asyncio.gather(*svc.background, return_exceptions=True)
+    assert "gitlab down" in svc.refresh_errors[rid]
+    assert rid not in svc.refreshed_at  # "updated ... ago" keeps showing the last successful read
+    assert await svc.auto_refresh() == []  # and the next attempt waits a full interval
+
+
+async def test_auto_refresh_setting_is_validated(env):
+    svc = env["svc"]
+    assert config.DEFAULTS["auto_refresh_min"] == 15
+    await svc.update_settings({"auto_refresh_min": 30})
+    assert svc.settings["auto_refresh_min"] == 30
+    with pytest.raises(service_mod.ServiceError, match="auto_refresh_min"):
+        await svc.update_settings({"auto_refresh_min": 7})
+
+
+async def test_auto_refresh_endpoint(env, monkeypatch):
+    from review_desk.app import create_app
+    svc = env["svc"]
+    monkeypatch.setattr(service_mod.keychain, "has_token", lambda *_: True)
+    app = create_app(svc)
+    app.state.svc = svc  # ASGITransport skips lifespan
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8765") as c:
+        r = await c.post("/api/refresh-auto", headers={"Origin": "http://127.0.0.1:8765"})
+        assert r.status_code == 200 and r.json()["started"] == [env["repo_id"]]
+        await asyncio.gather(*svc.background)
+        ov = (await c.get("/api/overview")).json()
+        assert ov["auto_refresh_min"] == 15 and ov["repos"][0]["refreshed_at"]
+        assert (await c.post("/api/refresh-auto", headers={"Origin": "https://evil.example"})).status_code == 403

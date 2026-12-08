@@ -92,7 +92,9 @@ The server listens on 127.0.0.1 only and rejects requests with a foreign `Host` 
 
 ## Settings
 
-`~/.review-desk/config.json` (created on first run): `concurrency` (parallel agent runs, default 5; also in the header), `run_timeout_sec`,
+`~/.review-desk/config.json` (created on first run): `concurrency` (parallel agent runs, default 5; also in the header),
+`auto_refresh_min` (re-read GitLab every 5 / 15 / 30 minutes while the dashboard tab is visible, default 15, 0 = off;
+also in the header; only changed MRs are read in full and no review is started), `run_timeout_sec`,
 `default_backend`, per-backend `model`, Claude `mcp_config` / `extra_allowed_tools` / `allowed_domains` /
 `review_plugins`, Codex `config_overrides`.
 
