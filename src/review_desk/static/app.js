@@ -150,13 +150,24 @@ function render() {
     groups.get(p).push(r);
   }
   const named = [...groups.keys()].some(Boolean);
+  const scrolled = new Map([...document.querySelectorAll(".mr-title")].filter((t) => t.scrollLeft).map((t) => [t.dataset.mr, t.scrollLeft]));
   $("#repos").innerHTML = [...groups].map(([project, repos]) => {
     const key = `project:${project}`;
     const head = named ? `<h2 class="project" data-collapse="${esc(key)}"><span class="chev">▾</span>${esc(project || "No project")}
       <span class="muted">${repos.length} repo${repos.length > 1 ? "s" : ""}</span></h2>` : "";
     return `<div class="group ${collapsed.has(key) ? "collapsed" : ""}">${head}<div class="group-body">${repos.map(repoCard).join("")}</div></div>`;
   }).join("");
+  for (const t of document.querySelectorAll(".mr-title")) if (scrolled.has(t.dataset.mr)) t.scrollLeft = scrolled.get(t.dataset.mr); // polls re-render every few seconds
+  markLongTitles();
 }
+
+// titles that don't fit fade out on the right while there is more to scroll to
+function markLongTitles() {
+  for (const t of document.querySelectorAll(".mr-title"))
+    t.classList.toggle("more", t.scrollLeft + t.clientWidth < t.scrollWidth - 1);
+}
+window.addEventListener("resize", markLongTitles);
+document.addEventListener("scroll", (e) => { if (e.target.classList?.contains("mr-title")) markLongTitles(); }, true);
 
 // open MRs first (as GitLab listed them), then merged ones, newest merge first
 const sortMrs = (mrs) => [...mrs.filter((m) => m.mode !== "merged"),
@@ -197,7 +208,7 @@ function row(repo, m) {
   const merged = m.mode === "merged";
   const err = m.mode === "error" ? ` title="${esc(m.error)}"` : "";
   return `<tr class="${m.draft ? "draft" : ""} ${merged ? "merged" : ""}">
-    <td class="mr" title="${esc(m.description_preview ? `${m.title}\n\n${m.description_preview}` : m.title)}"><div class="mr-title"><a href="${esc(m.url)}" target="_blank">!${m.iid}</a> ${esc(m.title)}</div></td>
+    <td class="mr" title="${esc(m.description_preview ? `${m.title}\n\n${m.description_preview}` : m.title)}"><div class="mr-title" data-mr="${repo.id}:${m.iid}"><a href="${esc(m.url)}" target="_blank">!${m.iid}</a> ${esc(m.title)}</div></td>
     <td>${esc(m.author)}</td>
     <td>${day(m.created_at)}</td>
     <td>${merged ? day(m.merged_at) : ""}</td>

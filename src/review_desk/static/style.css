@@ -127,8 +127,12 @@ table.mrs { table-layout: fixed; min-width: 1360px; }
 td.actions .act { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 td.actions select, td.actions button { flex: none; }
 td.actions select.skill { flex: 0 1 150px; min-width: 0; text-overflow: ellipsis; }
-/* long titles wrap to two lines, the rest is on hover */
-table.mrs td.mr .mr-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* one line; a title that does not fit scrolls sideways (trackpad, Shift+wheel), thin scrollbar on hover */
+table.mrs td.mr .mr-title { overflow-x: auto; white-space: nowrap; scrollbar-width: none; padding-bottom: 2px; }
+table.mrs td.mr .mr-title:hover { scrollbar-width: thin; }
+table.mrs td.mr .mr-title::-webkit-scrollbar { height: 0; }
+table.mrs td.mr .mr-title:hover::-webkit-scrollbar { height: 4px; }
+table.mrs td.mr .mr-title::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
 col.c-author { width: 120px; } col.c-date { width: 100px; } col.c-status { width: 125px; }
 col.c-appr { width: 135px; } col.c-verdict { width: 125px; } col.c-comments { width: 175px; } col.c-actions { width: 300px; }
 td.comments { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -178,3 +182,4 @@ fieldset.jira legend { font-size: 13px; color: var(--muted); padding: 0 4px; }
 .repo-defaults { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; }
 .repo-defaults .muted { font-size: 12px; }
 .repo-defaults select.skill { max-width: 170px; text-overflow: ellipsis; }
+table.mrs td.mr .mr-title.more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
