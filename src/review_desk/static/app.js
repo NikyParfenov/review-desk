@@ -71,6 +71,8 @@ function schedule() {
   }, busy ? 2500 : 20000);
 }
 
+// the table column is narrow: short labels there, the full one on hover and in the panel
+const VERDICT_SHORT = { request_changes: "Changes", waiting_for_author: "Waiting", no_changes: "No changes" };
 const VERDICT_CLS = { approve: "b-approved", request_changes: "b-error",
   waiting_for_author: "b-follow-up", no_changes: "b-no-changes" };
 
@@ -85,7 +87,7 @@ function reviewCell(m) {
   const n = (c.critical ?? 0) + (c.important ?? 0) + (c.minor ?? 0);
   const counts = n ? ` <span class="counts"><span class="sev-c">🔴 ${c.critical ?? 0}</span><span class="sev-i">🟠 ${c.important ?? 0}</span><span class="sev-m">🟡 ${c.minor ?? 0}</span></span>` : "";
   const stale = r.stale ? ' <span class="stale" title="New commits were pushed after this review">outdated</span>' : "";
-  return `<span class="badge ${VERDICT_CLS[v] || ""}">${esc(VERDICT[v] || v || "done")}</span>${counts}${stale}
+  return `<span class="badge ${VERDICT_CLS[v] || ""}" title="${esc(VERDICT[v] || v || "")}">${esc(VERDICT_SHORT[v] || VERDICT[v] || v || "done")}</span>${counts}${stale}
     <button class="small" data-open="${r.id}">${n ? `Comments (${n})` : "Open"}</button>`;
 }
 
