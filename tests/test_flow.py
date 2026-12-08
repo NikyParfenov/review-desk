@@ -365,13 +365,13 @@ async def test_draft_can_be_approved_and_merged_cannot(env):
 async def test_single_message_mode_posts_everything_in_one_comment(env):
     svc, store, posted = env["svc"], env["store"], env["posted"]
     rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
-    store.set_review(rid, status="done", result=json.dumps({"verdict": "request_changes"}))
+    store.set_review(rid, status="done", result=json.dumps({"verdict": "request_changes", "summary": "Thanks, mostly fine."}))
     store.add_findings(rid, [
         {"severity": "important", "file": "app.py", "line": 2, "side": "new", "title": "t", "body": "Line one.", "dropped": False},
         {"severity": "minor", "file": None, "line": None, "side": "new", "title": "t", "body": "Whole MR.", "dropped": False}])
     with pytest.raises(service_mod.ServiceError, match="mode"):
         svc.preview(rid, "both")
-    assert svc.preview(rid, "single")["general"].startswith("❌ **Verdict: Request changes**\n\n")
+    assert svc.preview(rid, "single")["general"].startswith("❌ **Verdict: Request changes**\n\nThanks, mostly fine.\n\n🟠")
     assert "Verdict" not in svc.preview(rid, "inline")["general"]  # line comments: no verdict in the leftover note
     report = await svc.publish(rid, "single")
     assert report["inline"] == [] and report["general"]

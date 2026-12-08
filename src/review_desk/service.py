@@ -286,15 +286,19 @@ class Service:
         return inline, [f for f in chosen if f not in inline]
 
     def _general_body(self, review_id: int, mode: str, general: list[dict]) -> str:
-        """The general note; in one-message mode it opens with the review's verdict, as the panel shows it."""
+        """The general note; in one-message mode it opens with the review's verdict and its summary, as the panel
+        shows them."""
         if not general:
             return ""
-        body = general_note(general)
+        parts = []
         if mode == "single":
-            verdict = ((self.store.review(review_id) or {}).get("result") or {}).get("verdict")
-            if verdict in VERDICT_LINE:
-                body = VERDICT_LINE[verdict] + "\n\n" + body
-        return body
+            res = (self.store.review(review_id) or {}).get("result") or {}
+            if res.get("verdict") in VERDICT_LINE:
+                parts.append(VERDICT_LINE[res["verdict"]])
+            summary = res.get("summary") or res.get("summary_en")  # older reviews used summary_en
+            if summary and summary.strip():
+                parts.append(summary.strip())
+        return "\n\n".join(parts + [general_note(general)])
 
     def preview(self, review_id: int, mode: str) -> dict:
         inline, general = self._split(review_id, mode)
