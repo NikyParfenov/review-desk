@@ -73,6 +73,9 @@ def inline_body(f: dict) -> str:
 
 VERDICT_LINE = {"approve": "✅ **Verdict: Approve**", "request_changes": "❌ **Verdict: Request changes**"}
 
+# earlier threads of mine a follow-up review may offer to resolve on publish: status -> ticked by default
+RESOLVE_DEFAULT = {"fixed": True, "answered": False}
+
 POST_MODES = ("inline", "single")  # line comments (+ one note for findings without a line) | everything in one note
 
 
@@ -370,21 +373,38 @@ class Service:
         """The general MR comment: the verdict header (until it is posted), then the findings not posted on a line."""
         return "\n\n".join(p for p in (self._verdict_header(review_id), general_note(general) if general else "") if p)
 
+    def _resolvable(self, review: dict) -> list[dict]:
+        """Earlier threads I started that are still open in GitLab and that the review found fixed (ticked) or answered
+        (offered, unticked). Resolving someone else's thread is not ours to do."""
+        threads = {t["id"]: t for t in (self.store.mr(review["repo_id"], review["iid"]) or {}).get("threads", [])}
+        out = []
+        for p in (review.get("result") or {}).get("previous_threads") or []:
+            t = threads.get(p.get("thread_id"))
+            if p.get("status") in RESOLVE_DEFAULT and t and t.get("started_by_me") and t.get("resolved") is False:
+                where = (f"{t['file']}:{t['line']}" if t.get("line") else t["file"]) if t.get("file") else ""
+                out.append({"id": t["id"], "status": p["status"], "where": where, "comment": p.get("comment") or "",
+                            "checked": RESOLVE_DEFAULT[p["status"]]})
+        return out
+
     def preview(self, review_id: int, mode: str) -> dict:
         inline, general = self._split(review_id, mode)
         return {"inline": [{"id": f["id"], "where": location(f), "body": inline_body(f)} for f in inline],
-                "general": self._general_body(review_id, general), "thread": thread_by_default(general)}
+                "general": self._general_body(review_id, general), "thread": thread_by_default(general),
+                "resolve": self._resolvable(self.store.review(review_id))}
 
     async def publish(self, review_id: int, mode: str, general_override: str | None = None,
-                      as_thread: bool | None = None) -> dict:
+                      as_thread: bool | None = None, resolve: list[str] | None = None) -> dict:
         """Line comments are always threads in GitLab. The general comment is a thread when `as_thread`, or by
         default when it carries an important or critical finding; a plain comment for minors only."""
         review = self.store.review(review_id)
         if not review or review["status"] != "done":
             raise ServiceError("review is not finished")
         repo = self.repo(review["repo_id"])
+        if (self.store.mr(repo["id"], review["iid"]) or {}).get("mode") == "merged":
+            raise ServiceError(f"!{review['iid']} is merged: nothing to publish")
         inline, general = self._split(review_id, mode)
-        report = {"inline": [], "general": None}
+        offered = {t["id"] for t in self._resolvable(review)}
+        report = {"inline": [], "general": None, "resolved": [], "resolve_errors": []}
         async with self.provider(repo) as gl:
             if inline:
                 versions = await gl.versions(review["iid"])
@@ -408,6 +428,12 @@ class Service:
                 if header and header.split("\n\n", 1)[0] in body:  # not if the user cut it from the text
                     self.store.set_review(review_id, verdict_url=url)
                 report["general"] = url
+            for tid in [t for t in (resolve or []) if t in offered]:  # only what the review offered
+                try:
+                    await gl.resolve_thread(review["iid"], tid)
+                    report["resolved"].append(tid)
+                except Exception as e:
+                    report["resolve_errors"].append({"id": tid, "error": str(e)})
             await self._refresh_mr(repo, gl, review["iid"])
         return report
 

@@ -15,6 +15,7 @@ Terms used in code and UI.
 | ⚠ / ↻ in Status | merge conflicts / needs a rebase, from GitLab `has_conflicts` / `detailed_merge_status` (no extra calls). GitLab says "no conflicts" until it re-checks an MR (`merge_status` unchecked / checking / `*_recheck`): meanwhile the last known ⚠ stays; the MR list asks for that re-check (`with_merge_status_recheck`) |
 | Line comments / One message | post mode: findings on their code lines (line-less ones in the general comment), or all findings in the general comment; the general comment always starts with the verdict and its summary |
 | thread / comment | how the general comment is posted: a resolvable thread (default when it holds an important or critical finding) or a plain comment (minors only); a checkbox in the publish dialog overrides it. Line comments are always threads in GitLab |
+| resolve on publish | your earlier threads, still open in GitLab, that the review rates `fixed` (ticked) or `answered` (unticked) are listed in the publish dialog and resolved with the publish; `not_addressed` / `disputed` and threads started by others are never offered |
 | stale review | MR head moved after the review finished |
 | ticket check | per Jira ticket of the MR: done / missing / beyond the ticket; missing items that need the author are also findings |
 | `ticket_lookup` | what Review Desk did with Jira for a review: keys found, tickets fetched, per-key errors |

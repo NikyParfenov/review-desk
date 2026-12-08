@@ -15,6 +15,8 @@ Initial public release.
 - Binary verdict (approve / request changes) that follows your edits; the general comment opens with it and its
   summary, once per review, and can go out alone when there are no findings
 - General comment as a resolvable thread when it carries an important or critical finding, with a switch
+- Publishing also resolves your earlier threads the review found fixed (answered ones on request); merged MRs
+  have nothing to publish
 - GitLab quick actions in posted text are escaped
 - Auto-refresh while the dashboard tab is visible (off / 5 / 15 / 30 min, default 15): only changed MRs are re-read
   in full; each repo shows when it was last read

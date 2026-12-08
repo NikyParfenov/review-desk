@@ -108,6 +108,10 @@ def env(tmp_path, monkeypatch):
                 return httpx.Response(201, json={"id": 102})
             if p.endswith("/approve"):
                 return httpx.Response(201, json={})
+        if req.method == "PUT" and "/discussions/" in p:
+            posted.append((p, dict(req.url.params) | json.loads(req.content or b"{}")))
+            if p.rsplit("/", 1)[1] in {d["id"] for d in discussions}:
+                return httpx.Response(200, json={"id": p.rsplit("/", 1)[1], "notes": []})
         return httpx.Response(404, json={"message": p})
 
     store = Store(config.DB_PATH)
@@ -985,7 +989,8 @@ async def test_verdict_alone_is_published_once_and_reset_when_deleted(env):
     rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
     store.set_review(rid, status="done", result=json.dumps({"verdict": "approve", "summary": "All good."}))
     for mode in ("single", "inline"):
-        assert svc.preview(rid, mode) == {"inline": [], "general": "✅ **Verdict: Approve**\n\nAll good.", "thread": False}
+        assert svc.preview(rid, mode) == {"inline": [], "general": "✅ **Verdict: Approve**\n\nAll good.", "thread": False,
+                                          "resolve": []}
     report = await svc.publish(rid, "single")
     assert [p.rsplit("/", 1)[1] for p, _ in posted] == ["notes"] and report["general"].endswith("#note_102")
     assert store.review(rid)["verdict_url"] == report["general"]
@@ -1015,20 +1020,17 @@ async def test_verdict_is_not_repeated_with_later_findings(env):
     assert svc.preview(rid, "single")["general"] == "🟡 **Minor**\n- Later."
 
 
-async def test_publish_on_a_merged_mr_keeps_it_merged(env, monkeypatch):
-    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+async def test_publish_on_a_merged_mr_is_refused(env):
+    """Merged: nothing to discuss any more. The panel hides publishing and the server refuses it."""
+    svc, store, rid, posted = env["svc"], env["store"], env["repo_id"], env["posted"]
     await svc.refresh_repo(rid)
-
-    async def open_state(gl, git, iid, me, with_context=False):  # what mr_state makes of any MR: never "merged"
-        return {**store.mr(rid, 7), "iid": iid, "mode": "full", "merged_at": None}
-
-    monkeypatch.setattr(service_mod, "mr_state", open_state)
     review = store.add_review(rid, 5, env["head2"], "full", "claude")
     store.set_review(review, status="done", result=json.dumps({"verdict": "approve", "summary": "Late note."}))
-    await svc.publish(review, "single")
-    m = store.mr(rid, 5)
-    assert m["mode"] == "merged" and m["merged_at"]
-
+    posted.clear()
+    with pytest.raises(service_mod.ServiceError, match="merged"):
+        await svc.publish(review, "single")
+    assert posted == [] and store.mr(rid, 5)["mode"] == "merged"
+    assert svc.review_detail(review)["mr"]["mode"] == "merged"  # what the panel goes by
 
 async def test_undrafted_mr_leaves_draft_mode_after_publish(env, monkeypatch):
     svc, store, rid = env["svc"], env["store"], env["repo_id"]
@@ -1300,3 +1302,42 @@ def test_git_commands_have_a_timeout(tmp_path, monkeypatch):
     with pytest.raises(Exception):
         g._ensure_clone()
     assert seen and all(t for t in seen)
+
+
+
+async def follow_up_review(env, threads):
+    store = env["store"]
+    await env["svc"].refresh_repo(env["repo_id"])
+    rid = store.add_review(env["repo_id"], 7, env["head2"], "follow-up", "claude")
+    store.set_review(rid, status="done", result=json.dumps(
+        {"verdict": "approve", "summary": "S.", "previous_threads": threads}))
+    return rid
+
+
+async def test_earlier_threads_offered_for_resolving(env):
+    """Only my own, still open threads; ticked when the review found them fixed, offered unticked when answered."""
+    svc, discussions = env["svc"], env["discussions"]
+    discussions.append({"id": "d2", "notes": [{"id": 2, "system": False, "author": {"username": "alice"},
+                        "created_at": "2026-12-02T00:00:00Z", "body": "hm", "resolvable": True, "resolved": False}]})
+    discussions.append({"id": "d3", "notes": [{"id": 3, "system": False, "author": {"username": ME},
+                        "created_at": "2026-12-02T00:00:00Z", "body": "x", "resolvable": True, "resolved": True}]})
+    rid = await follow_up_review(env, [{"thread_id": "d1", "status": "fixed", "comment": "Done in v2."},
+                                       {"thread_id": "d2", "status": "fixed", "comment": "theirs"},
+                                       {"thread_id": "d3", "status": "fixed", "comment": "already resolved"}])
+    offered = svc.preview(rid, "single")["resolve"]
+    assert offered == [{"id": "d1", "status": "fixed", "where": "app.py:2", "comment": "Done in v2.", "checked": True}]
+    rid2 = await follow_up_review(env, [{"thread_id": "d1", "status": "answered", "comment": "Explained."}])
+    assert svc.preview(rid2, "single")["resolve"][0]["checked"] is False
+    rid3 = await follow_up_review(env, [{"thread_id": "d1", "status": "not_addressed", "comment": "No."}])
+    assert svc.preview(rid3, "single")["resolve"] == []
+
+
+async def test_publish_resolves_the_chosen_threads(env):
+    svc, store, posted = env["svc"], env["store"], env["posted"]
+    rid = await follow_up_review(env, [{"thread_id": "d1", "status": "fixed", "comment": "Done."}])
+    posted.clear()
+    report = await svc.publish(rid, "single", resolve=["d1", "not-offered"])  # nothing new to post: resolving only
+    puts = [(p, b) for p, b in posted if p.endswith("/discussions/d1")]
+    assert puts and puts[0][1]["resolved"] in (True, "true") and report["resolved"] == ["d1"]
+    assert not any("not-offered" in p for p, _ in posted)  # only threads the review offered
+    assert report["general"]  # the verdict alone went out as well (not posted before)

@@ -487,7 +487,9 @@ async function showReview(id, quiet = false) {
   $("#detailBody").innerHTML = html;
   $("#detailBody").scrollTop = scroll;
   // no findings: the verdict and summary alone can still be posted (once)
-  $("#publishBar").classList.toggle("hidden", r.status !== "done" || (!findings.length && !hasVerdict(r)));
+  // merged: nothing left to discuss, so no publishing; otherwise findings, a verdict or threads to resolve
+  $("#publishBar").classList.toggle("hidden", r.status !== "done" || detail.mr.mode === "merged"
+    || (!findings.length && !hasVerdict(r) && !resolvable().length));
   updateSelCount();
 }
 
@@ -552,6 +554,9 @@ let postMode = localStorage.getItem("postMode") === "single" ? "single" : "inlin
 
 // the verdict + summary open the general comment until they are posted
 const hasVerdict = (r) => ["approve", "request_changes"].includes(r.result?.verdict);
+// earlier threads of mine, still open, that the review found fixed or answered: offered for resolving on publish
+const resolvable = () => (detail?.review.result?.previous_threads || []).filter((p) => ["fixed", "answered"].includes(p.status)
+  && detail.threads[p.thread_id]?.started_by_me && detail.threads[p.thread_id]?.resolved === false);
 
 function updateSelCount() {
   $("#postMode").querySelectorAll("[data-post]").forEach((b) => b.classList.toggle("on", b.dataset.post === postMode));
@@ -559,9 +564,10 @@ function updateSelCount() {
   const sel = detail.findings.filter((f) => f.selected && !f.posted_url);
   const inl = postMode === "inline" ? sel.filter((f) => f.file && f.line).length : 0;
   const verdict = hasVerdict(detail.review) && !detail.review.verdict_url;
-  $("#previewBtn").disabled = !sel.length && !verdict; // everything is posted already
+  const res = resolvable().length;
+  $("#previewBtn").disabled = !sel.length && !verdict && !res; // everything is posted already
   if (!sel.length) {
-    $("#selCount").textContent = verdict ? "verdict and summary only" : "nothing new to post";
+    $("#selCount").textContent = verdict ? "verdict and summary only" : res ? `${res} earlier thread(s) to resolve` : "nothing new to post";
     return;
   }
   const v = verdict ? "verdict + " : "";
@@ -607,6 +613,10 @@ $("#previewBtn").onclick = () => guard(async () => {
     : postMode === "single" ? "" : '<p class="muted">No line comments.</p>';
   $("#generalBody").value = p.general;
   $("#asThread").checked = p.thread;
+  $("#resolveList").innerHTML = p.resolve.length ? `<h3>Resolve my earlier threads</h3>` + p.resolve.map((t) =>
+    `<label class="check" title="${esc(t.comment)}"><input type="checkbox" data-resolve="${esc(t.id)}" ${t.checked ? "checked" : ""}>
+      ${t.where ? `<code>${esc(t.where)}</code>` : "general thread"} <b>${esc(THREAD[t.status] || t.status)}</b>
+      <span class="hint">${esc(t.comment)}</span></label>`).join("") : "";
   $("#threadHint").textContent = p.thread ? "on: this comment has an important or critical finding"
     : "off: no important or critical finding in this comment (line comments are threads anyway)";
   $("#publishDialog").showModal();
@@ -615,10 +625,13 @@ $("#cancelPublish").onclick = () => $("#publishDialog").close();
 $("#confirmPublish").onclick = () => guard(async () => {
   $("#confirmPublish").disabled = true;
   try {
-    const rep = await api("POST", `/api/reviews/${openReview}/publish`, { mode: postMode, general_body: $("#generalBody").value, as_thread: $("#asThread").checked });
+    const rep = await api("POST", `/api/reviews/${openReview}/publish`, { mode: postMode, general_body: $("#generalBody").value, as_thread: $("#asThread").checked,
+      resolve: [...document.querySelectorAll("#resolveList [data-resolve]:checked")].map((c) => c.dataset.resolve) });
     const bad = rep.inline.filter((i) => i.error).length;
     $("#publishDialog").close();
-    toast(`Posted: ${rep.inline.length - bad} line comment(s)${bad ? `, ${bad} failed` : ""}${rep.general ? ", general comment" : ""}`, 6000);
+    const rbad = rep.resolve_errors.length;
+    toast(`Posted: ${rep.inline.length - bad} line comment(s)${bad ? `, ${bad} failed` : ""}${rep.general ? ", general comment" : ""}`
+      + `${rep.resolved.length ? `; resolved ${rep.resolved.length} thread(s)` : ""}${rbad ? `, ${rbad} could not be resolved` : ""}`, 6000);
     await showReview(openReview);
     await load(); // the table's Posted mark
   } finally { $("#confirmPublish").disabled = false; }

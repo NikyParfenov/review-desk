@@ -103,6 +103,10 @@ class GitLab:
         n = await self._req("POST", f"{self._mr(iid)}/notes", json={"body": no_quick_actions(body)})
         return self._note_url(iid, n["id"])
 
+    async def resolve_thread(self, iid: int, discussion_id: str):
+        await self._req("PUT", f"{self._mr(iid)}/discussions/{urllib.parse.quote(discussion_id, safe='')}",
+                        params={"resolved": "true"})
+
     async def approve(self, iid: int, sha: str | None = None):
         await self._req("POST", f"{self._mr(iid)}/approve", json={"sha": sha} if sha else {})
 

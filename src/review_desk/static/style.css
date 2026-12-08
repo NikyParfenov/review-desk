@@ -192,3 +192,4 @@ button.posted:hover { border-color: var(--accent); } /* the same hover as every 
 button.icon { font-size: 15px; line-height: 1; padding: 2px 7px; }
 dialog label.check { flex-direction: row; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--text); }
 dialog label.check .hint { margin-left: 4px; }
+#resolveList label.check .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
