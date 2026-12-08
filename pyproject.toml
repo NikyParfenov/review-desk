@@ -1,12 +1,24 @@
 [project]
 name = "review-desk"
 version = "0.1.0"
-description = "Local dashboard for MR reviews by Claude Code / Codex agents"
+description = "Local dashboard for GitLab merge request reviews by Claude Code / Codex agents, with a human in the loop"
 readme = "README.md"
-authors = [
-    { name = "Nikita", email = "nikyparfenov@gmail.com" }
-]
 requires-python = ">=3.12"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [
+    { name = "Nikita Parfenov", email = "nikyparfenov@gmail.com" },
+]
+keywords = ["code-review", "gitlab", "merge-request", "claude-code", "codex", "agents", "llm", "jira"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Quality Assurance",
+]
 dependencies = [
     "fastapi>=0.165.2",
     "httpx>=0.29.0",
@@ -14,6 +26,12 @@ dependencies = [
     "pydantic>=2.14.4",
     "uvicorn[standard]>=0.55.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/NikyParfenov/review-desk"
+Repository = "https://github.com/NikyParfenov/review-desk"
+Issues = "https://github.com/NikyParfenov/review-desk/issues"
+Documentation = "https://github.com/NikyParfenov/review-desk/tree/HEAD/docs/agent-knowledge-base"
 
 [project.scripts]
 review-desk = "review_desk.app:main"
