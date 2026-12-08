@@ -2,7 +2,7 @@
 
 ![CI](https://github.com/NikyParfenov/review-desk/actions/workflows/ci.yml/badge.svg)
 ![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)
-![License](https://img.shields.io/github/license/NikyParfenov/review-desk)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 
 A local dashboard for GitLab merge requests where you are a reviewer. It lists your MRs across repositories, runs a
 review agent (Claude Code or Codex, on your own subscription) per MR, and lets you pick, edit and route each finding.

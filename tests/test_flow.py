@@ -28,6 +28,8 @@ def env(tmp_path, monkeypatch):
         monkeypatch.setattr(config, name, val)
     config.ensure_dirs()
     monkeypatch.setattr(keychain, "get_token", lambda repo_id: "secret-token")
+    # agents are faked: tests must not depend on claude/codex being installed (CI has neither)
+    monkeypatch.setattr(runner.shutil, "which", lambda b: "/bin/x")
 
     # origin repo: main + MR head (first version), then the author pushes a second version
     origin = tmp_path / "origin.git"
