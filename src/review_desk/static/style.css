@@ -134,8 +134,11 @@ table.mrs td.mr .mr-title::-webkit-scrollbar { height: 0; }
 table.mrs td.mr .mr-title:hover::-webkit-scrollbar { height: 4px; }
 table.mrs td.mr .mr-title::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
 col.c-author { width: 120px; } col.c-date { width: 100px; } col.c-status { width: 125px; }
-col.c-appr { width: 135px; } col.c-verdict { width: 125px; } col.c-comments { width: 175px; } col.c-actions { width: 300px; }
-td.comments { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+col.c-appr { width: 135px; } col.c-verdict { width: 125px; } col.c-comments { width: 190px; } col.c-actions { width: 300px; }
+/* the Open button always stays visible; if the column is too narrow, the counts give way */
+td.comments .cmts { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+td.comments .cmts .counts { min-width: 0; overflow: hidden; margin-right: 0; }
+td.comments .cmts button { flex: none; }
 
 /* repo head is always one line: long names are cut, badges and buttons keep their place */
 .repo-head { flex-wrap: nowrap; white-space: nowrap; min-height: 46px; }
