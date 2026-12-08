@@ -127,7 +127,7 @@ function repoCard({ repo, mrs, has_token, refreshing }) {
     <div class="repo-body">
     ${shown.length ? `<div class="scroll"><table class="mrs">
       <colgroup><col><col class="c-author"><col class="c-date"><col class="c-date"><col class="c-status"><col class="c-appr"><col class="c-verdict"><col class="c-comments"><col class="c-actions"></colgroup>
-      <tr><th>Merge request</th><th>Author</th><th>Created</th><th>Merged</th><th>Status</th><th>Approved</th><th>Verdict</th><th>Comments</th><th></th></tr>
+      <tr><th>Merge request</th><th>Author</th><th>Created</th><th>Merged</th><th>Status</th><th>Approved</th><th>AI Verdict</th><th>AI Comments</th><th></th></tr>
       ${sortMrs(shown).map((m) => row(repo, m)).join("")}
     </table></div>` : '<p class="muted" style="padding:0 14px">No MRs where you are a reviewer (or the list has not been refreshed yet).</p>'}
     </div>
