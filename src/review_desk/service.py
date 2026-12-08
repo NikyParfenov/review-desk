@@ -20,9 +20,6 @@ from .state import mr_state
 from .store import Store
 
 SEV_LABEL = {"critical": "🔴 **Critical**", "important": "🟠 **Important**", "minor": "🟡 **Minor**"}
-VERDICT_EN = {"approve": "Approve", "approve_with_comments": "Approve with comments",
-              "request_changes": "Request changes", "waiting_for_author": "Waiting for author",
-              "no_changes": "No changes, no blockers"}
 
 
 class ServiceError(Exception):
@@ -40,9 +37,7 @@ def merge_info(mr: dict) -> dict:
 
 def computed_verdict(findings: list[dict]) -> str:
     live = {f["severity"] for f in findings if not f.get("dropped")}
-    if "critical" in live:
-        return "request_changes"
-    return "approve_with_comments" if "important" in live else "approve"
+    return "request_changes" if live & {"critical", "important"} else "approve"
 
 
 def location(f: dict) -> str:
@@ -385,7 +380,7 @@ class Service:
         mr = self.store.mr(r["repo_id"], r["iid"]) or {}
         threads = {t["id"]: t for t in mr.get("threads", [])}
         return {"review": r, "mr": {k: mr.get(k) for k in ("iid", "title", "url", "author", "mode", "approved_by_me",
-                                                           "head_sha", "description")},
+                                                           "head_sha", "description", "diff_stats")},
                 "threads": threads, "findings": self.store.findings(review_id),
                 "elapsed": round((r["finished_at"] or time.time()) - r["created_at"])}
 

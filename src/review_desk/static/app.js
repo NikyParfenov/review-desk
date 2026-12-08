@@ -3,7 +3,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const MODE = { full: "New", "follow-up": "Updated", replies: "Replies", "no-changes": "No changes", draft: "Draft", error: "Error", merged: "Merged" };
-const VERDICT = { approve: "Approve", approve_with_comments: "Approve with comments", request_changes: "Request changes", waiting_for_author: "Waiting for author", no_changes: "No changes, no blockers" };
+const VERDICT = { approve: "Approve", request_changes: "Request changes", waiting_for_author: "Waiting for author", no_changes: "No changes, no blockers" };
 const SEV = { critical: ["🔴", "Critical", "sev-c"], important: ["🟠", "Important", "sev-i"], minor: ["🟡", "Minor", "sev-m"] };
 const THREAD = { fixed: "fixed", answered: "answered", not_addressed: "not addressed", disputed: "disputed" };
 
@@ -71,7 +71,7 @@ function schedule() {
   }, busy ? 2500 : 20000);
 }
 
-const VERDICT_CLS = { approve: "b-approved", approve_with_comments: "b-approved", request_changes: "b-error",
+const VERDICT_CLS = { approve: "b-approved", request_changes: "b-error",
   waiting_for_author: "b-follow-up", no_changes: "b-no-changes" };
 
 function reviewCell(m) {
@@ -378,8 +378,11 @@ async function showReview(id, quiet = false) {
     <div class="muted">${esc(mr.author)} · ${esc(r.backend)} · ${MODE[r.mode] || r.mode} · ${detail.elapsed}s · <code>${esc(r.head_sha.slice(0, 8))}</code>${methodNote(r.result?.agent_run)}</div>`;
   const res = r.result || {};
   const desc = (mr.description || "").trim();
+  const project = (mr.url || "").split("/-/")[0];
+  const st = mr.diff_stats;
+  const size = st ? `<p class="diffstat muted">${st.files} file${st.files === 1 ? "" : "s"} changed · <span class="add">+${st.additions}</span> <span class="del">−${st.deletions}</span></p>` : "";
   let html = `<details class="desc" data-desc ${descOpen ? "open" : ""}><summary>MR description</summary>
-    ${desc ? `<div class="summary">${esc(desc)}</div>` : '<p class="muted">No description.</p>'}</details>`;
+    ${desc ? `<div class="summary md">${md(desc, project)}</div>` : '<p class="muted">No description.</p>'}</details>${size}`;
   if (r.status === "queued" || r.status === "running") html = `<p>${r.status === "queued" ? "Queued…" : "Agent is working…"}</p>`;
   else if (r.status === "failed") html = `<p class="badge b-failed">failed</p><div class="log">${esc(r.error)}</div><p class="muted">Logs: ${esc(r.run_dir || "")}</p>`;
   else {

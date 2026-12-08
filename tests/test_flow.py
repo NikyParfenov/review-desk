@@ -156,7 +156,7 @@ async def test_review_publish_and_approve(env, monkeypatch):
 
     review = store.review(rid)
     assert review["status"] == "done", review["error"]
-    assert review["result"]["verdict"] == "approve_with_comments"  # computed from live findings, dropped ignored
+    assert review["result"]["verdict"] == "request_changes"  # an important finding; computed, dropped ignored
     assert "interdiff.patch" in seen["files"] and "mr.json" in seen["files"]
     assert "return 3" in seen["code"]
     assert "follow-up" in seen["prompt"]
@@ -414,6 +414,7 @@ async def test_review_detail_has_mr_description(env):
     await env["svc"].refresh_repo(env["repo_id"])
     rid = env["store"].add_review(env["repo_id"], 7, env["head2"], "full", "claude")
     assert env["svc"].review_detail(rid)["mr"]["description"] == "TICKET-1"
+    assert env["svc"].review_detail(rid)["mr"]["diff_stats"] == {"files": 1, "additions": 1, "deletions": 1}
     row = next(m for m in env["svc"].overview()[0]["mrs"] if m["iid"] == 7)
     assert row["description_preview"] == "TICKET-1" and "description" not in row
 
@@ -594,7 +595,7 @@ def test_agent_output_is_coerced_to_the_schema():
                                           {"thread_id": "d2", "status": "fixed", "comment": "ok"}],
                      "findings": [{"severity": "<script>", "file": "a.py", "line": "1<img>", "side": "x", "body": "b"},
                                   {"severity": "critical", "file": None, "line": 3, "dropped": "yes"}, "junk"]})
-    assert out["verdict"] == "approve_with_comments" and out["summary"] == ""
+    assert out["verdict"] == "request_changes" and out["summary"] == ""
     assert out["previous_threads"] == [{"thread_id": "d2", "status": "fixed", "comment": "ok"}]
     f1, f2 = out["findings"]
     assert (f1["severity"], f1["file"], f1["line"], f1["side"]) == ("minor", "a.py", None, "new")
@@ -823,3 +824,31 @@ def test_restart_marks_unfinished_reviews_with_finish_time(tmp_path):
 
 def test_concurrency_default_is_5():
     assert config.DEFAULTS["concurrency"] == 5
+
+
+# ---------- verdict is approve or not ----------
+
+def test_verdict_is_binary():
+    from review_desk.agents.schema import VERDICTS
+    assert "approve_with_comments" not in VERDICTS
+    v = service_mod.computed_verdict
+    assert v([{"severity": "minor"}]) == "approve"
+    assert v([{"severity": "important"}]) == "request_changes"
+    assert v([{"severity": "critical", "dropped": True}, {"severity": "minor"}]) == "approve"
+
+
+def test_old_approve_with_comments_reads_as_request_changes(tmp_path):
+    """Stored before the verdict became binary: it meant important findings, which now request changes."""
+    from review_desk.store import Store
+    s = Store(tmp_path / "db.sqlite3")
+    rid = s.add_review(1, 1, "x", "full", "claude")
+    s.set_review(rid, status="done", result=json.dumps({"verdict": "approve_with_comments"}))
+    assert s.review(rid)["result"]["verdict"] == "request_changes"
+    assert s.latest_reviews()[(1, 1)]["result"]["verdict"] == "request_changes"
+
+
+async def test_diff_stats_failure_does_not_break_refresh(env, monkeypatch):
+    from review_desk import gitcache
+    monkeypatch.setattr(gitcache.GitCache, "diff_stats", lambda self, b, h: (_ for _ in ()).throw(RuntimeError("x")))
+    states = await env["svc"].refresh_repo(env["repo_id"])
+    assert next(s for s in states if s["iid"] == 7)["diff_stats"] is None

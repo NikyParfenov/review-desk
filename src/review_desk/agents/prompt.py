@@ -37,7 +37,7 @@ from the author also becomes a finding. For a local fix write "Not needed: local
 - file/line: a line that is part of the MR diff at head (side=new); for removed lines use side=old with the base line.
   Use file=null, line=null for MR-wide remarks.
 - Write everything in English. body is a ready-to-post comment to the author: "<problem>. → <fix>", markdown allowed.
-- verdict: any non-dropped critical -> request_changes; important -> approve_with_comments; otherwise approve.
+- verdict: any non-dropped critical or important -> request_changes; otherwise (minor or nothing) approve.
 - tickets: [] when there is no tickets.json.
 {tickets}{repo_rules}"""
 
@@ -58,7 +58,7 @@ fixed (cite file:line), answered, not_addressed or disputed, with your assessmen
 The code has not changed since my last comment, but people replied in my threads ({ctx}/replies.json). For each of my
 threads put an entry in previous_threads (answered / disputed / not_addressed / fixed) with your assessment of the
 reply. Do not do a code review: findings should normally be empty. Verdict: waiting_for_author if any of my threads
-still needs action from the author, else approve_with_comments or approve.""",
+still needs action from the author, else approve.""",
 }
 
 

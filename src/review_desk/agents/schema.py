@@ -1,6 +1,6 @@
 """Output contract for review agents. Strict (all keys required, no extras) so Codex --output-schema accepts it too."""
 
-VERDICTS = ["approve", "approve_with_comments", "request_changes", "waiting_for_author", "no_changes"]
+VERDICTS = ["approve", "request_changes", "waiting_for_author", "no_changes"]
 SEVERITIES = ["critical", "important", "minor"]
 
 
@@ -62,7 +62,7 @@ def normalize(out: dict) -> dict:
                 "dropped": f.get("dropped") is True, "drop_reason": text(f.get("drop_reason"))}
 
     return {
-        "verdict": out.get("verdict") if out.get("verdict") in VERDICTS else "approve_with_comments",
+        "verdict": out.get("verdict") if out.get("verdict") in VERDICTS else "request_changes",
         "summary": text(out.get("summary")), "architecture": text(out.get("architecture")),
         "previous_threads": [{"thread_id": t["thread_id"], "status": t["status"], "comment": text(t.get("comment"))}
                              for t in out.get("previous_threads") or [] if isinstance(t, dict)

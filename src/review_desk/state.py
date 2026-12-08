@@ -84,6 +84,11 @@ async def mr_state(gl: GitLab, git: GitCache, iid: int, me: str, with_context: b
     replies = [{"thread": t["id"], **n} for t in threads if t["i_participate"] for n in t["notes"]
                if my_last and n["at"] > my_last and n["author"] != me]
     approved_by = [a["user"]["username"] for a in approvals.get("approved_by", [])]
+    base_sha = (mr.get("diff_refs") or {}).get("base_sha")
+    try:
+        diff_stats = git.diff_stats(base_sha, mr["sha"]) if base_sha else None
+    except Exception:  # only shown in the panel: a git hiccup must not fail the refresh
+        diff_stats = None
 
     state = {
         "iid": iid,
@@ -100,6 +105,7 @@ async def mr_state(gl: GitLab, git: GitCache, iid: int, me: str, with_context: b
         "head_sha": mr["sha"],
         "base_sha": (mr.get("diff_refs") or {}).get("base_sha"),
         "changes_count": mr.get("changes_count"),
+        "diff_stats": diff_stats,
         "description": mr.get("description") or "",
         "reviewers": [r["username"] for r in mr.get("reviewers", [])],
         "approved_by": approved_by,

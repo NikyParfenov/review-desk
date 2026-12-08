@@ -169,6 +169,8 @@ class Store:
     def _review_dict(self, r) -> dict:
         d = dict(r)
         d["result"] = json.loads(d["result"]) if d["result"] else None
+        if (d["result"] or {}).get("verdict") == "approve_with_comments":  # before the verdict became binary
+            d["result"]["verdict"] = "request_changes"
         return d
 
     # findings

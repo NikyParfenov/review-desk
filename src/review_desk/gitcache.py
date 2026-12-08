@@ -63,6 +63,16 @@ class GitCache:
     def diff(self, base: str, head: str) -> str:
         return self._git("diff", "--no-color", base, head)
 
+    def diff_stats(self, base: str, head: str) -> dict:
+        """Size of the MR: files changed, lines added and deleted (binary files count as files only)."""
+        files = added = deleted = 0
+        for line in self._git("diff", "--numstat", base, head).splitlines():
+            a, d, _ = line.split("\t", 2)
+            files += 1
+            added += int(a) if a.isdigit() else 0
+            deleted += int(d) if d.isdigit() else 0
+        return {"files": files, "additions": added, "deletions": deleted}
+
     def commit_subjects(self, base: str, head: str) -> list[str]:
         """First lines of the MR's commits, oldest first (ticket keys often live there)."""
         return self._git("log", "--reverse", "--format=%s", f"{base}..{head}").splitlines()
