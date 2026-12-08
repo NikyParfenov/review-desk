@@ -13,7 +13,7 @@ Terms used in code and UI.
 | interdiff | diff of MR diffs (my-comment version vs now), so rebases add nothing |
 | finding | one candidate issue from the agent; `dropped` = rejected by verification, kept for transparency |
 | ⚠ / ↻ in Status | merge conflicts / needs a rebase, from GitLab `has_conflicts` / `detailed_merge_status` (no extra calls) |
-| Line comments / One message | post mode: findings on their code lines (line-less ones in one comment), or all findings in one MR comment |
+| Line comments / One message | post mode: findings on their code lines (line-less ones in one comment), or all findings in one MR comment that starts with the verdict |
 | thread / comment | how the general comment is posted: a resolvable thread (default when it holds an important or critical finding) or a plain comment (minors only); a checkbox in the publish dialog overrides it. Line comments are always threads in GitLab |
 | stale review | MR head moved after the review finished |
 | ticket check | per Jira ticket of the MR: done / missing / beyond the ticket; missing items that need the author are also findings |

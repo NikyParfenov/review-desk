@@ -55,6 +55,8 @@ def inline_body(f: dict) -> str:
     return f"{SEV_LABEL[f['severity']]} — {f['body_en']}"
 
 
+VERDICT_LINE = {"approve": "✅ **Verdict: Approve**", "request_changes": "❌ **Verdict: Request changes**"}
+
 POST_MODES = ("inline", "single")  # line comments (+ one note for findings without a line) | everything in one note
 
 
@@ -283,10 +285,21 @@ class Service:
         inline = [f for f in chosen if f["file"] and f["line"]]
         return inline, [f for f in chosen if f not in inline]
 
+    def _general_body(self, review_id: int, mode: str, general: list[dict]) -> str:
+        """The general note; in one-message mode it opens with the review's verdict, as the panel shows it."""
+        if not general:
+            return ""
+        body = general_note(general)
+        if mode == "single":
+            verdict = ((self.store.review(review_id) or {}).get("result") or {}).get("verdict")
+            if verdict in VERDICT_LINE:
+                body = VERDICT_LINE[verdict] + "\n\n" + body
+        return body
+
     def preview(self, review_id: int, mode: str) -> dict:
         inline, general = self._split(review_id, mode)
         return {"inline": [{"id": f["id"], "where": location(f), "body": inline_body(f)} for f in inline],
-                "general": general_note(general) if general else "", "thread": thread_by_default(general)}
+                "general": self._general_body(review_id, mode, general), "thread": thread_by_default(general)}
 
     async def publish(self, review_id: int, mode: str, general_override: str | None = None,
                       as_thread: bool | None = None) -> dict:
@@ -311,7 +324,7 @@ class Service:
                 except Exception as e:
                     self.store.update_finding(f["id"], {"post_error": str(e)})
                     report["inline"].append({"id": f["id"], "error": str(e)})
-            body = general_override if general_override is not None else (general_note(general) if general else "")
+            body = general_override if general_override is not None else self._general_body(review_id, mode, general)
             if body.strip():
                 thread = thread_by_default(general) if as_thread is None else as_thread
                 url = await (gl.post_thread if thread else gl.post_note)(review["iid"], body)
