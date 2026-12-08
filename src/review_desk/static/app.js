@@ -111,7 +111,7 @@ function repoCard({ repo, mrs, has_token, refreshing }) {
   const key = `repo:${repo.id}`;
   const shown = mrs.filter(mergedVisible);
   const open = shown.filter((m) => m.mode !== "merged");
-  const todo = open.filter((m) => ["full", "follow-up", "replies"].includes(m.mode)).length;
+  const todo = open.filter((m) => ["full", "follow-up", "replies"].includes(m.mode) && !m.draft).length;
   const running = open.filter((m) => m.review && ["queued", "running"].includes(m.review.status)).length;
   const summary = [`${open.length} open`, todo && `${todo} to review`, running && `${running} reviewing`]
     .filter(Boolean).join(" · ");
@@ -338,7 +338,8 @@ const reviewPending = (repoId = null) => guard(async () => {
   for (const { repo, mrs } of data.repos.filter((r) => repoId == null || r.repo.id == repoId))
     for (const m of mrs) {
       const fresh = m.review && m.review.status !== "failed" && !m.review.stale;
-      if (["full", "follow-up", "replies"].includes(m.mode) && !fresh) todo.push([repo.id, m.iid]);
+      // drafts only by hand: after a manual review a draft's stored mode can be "full" too, so check the flag
+      if (["full", "follow-up", "replies"].includes(m.mode) && !m.draft && !fresh) todo.push([repo.id, m.iid]);
     }
   if (!todo.length) return toast("Nothing to review: everything is up to date");
   if (!confirm(`Start reviews for ${todo.length} MR(s)? Up to ${data.concurrency} run in parallel, the rest are queued.`)) return;
