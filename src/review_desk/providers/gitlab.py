@@ -46,7 +46,10 @@ class GitLab:
 
     async def review_mrs(self, username: str) -> list[dict]:
         return await self._get_all(f"projects/{self.pid}/merge_requests",
-                                   {"state": "opened", "reviewer_username": username})
+                                   # recheck: GitLab re-checks conflicts of listed MRs in the background, so
+                                   # the next refresh sees them (needs Developer access; ignored otherwise)
+                                   {"state": "opened", "reviewer_username": username,
+                                    "with_merge_status_recheck": "true"})
 
     async def merged_mrs(self, username: str, since: str) -> list[dict]:
         """Merged MRs I review, touched since `since` (ISO 8601). Caller filters by merged_at."""

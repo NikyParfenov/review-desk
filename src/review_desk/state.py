@@ -100,6 +100,7 @@ async def mr_state(gl: GitLab, git: GitCache, iid: int, me: str, with_context: b
         "created_at": mr.get("created_at"),
         "has_conflicts": bool(mr.get("has_conflicts")),
         "merge_status": mr.get("detailed_merge_status"),  # mergeable, conflict, need_rebase, ci_must_pass, ...
+        "merge_check": mr.get("merge_status"),  # GitLab's own check state: has_conflicts is stale while unchecked
         "source_branch": mr["source_branch"],
         "target_branch": mr["target_branch"],
         "head_sha": mr["sha"],

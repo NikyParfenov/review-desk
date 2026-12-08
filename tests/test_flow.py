@@ -1050,3 +1050,20 @@ async def test_verdict_removed_from_the_text_is_not_marked_posted(env):
     await svc.publish(rid, "single", general_override="Just a note, no verdict.")
     assert store.review(rid)["verdict_url"] == ""
     assert svc.preview(rid, "single")["general"].startswith("✅")
+
+
+async def test_conflict_mark_survives_an_unchecked_merge_status(env):
+    """GitLab answers has_conflicts=false until it re-checks the MR (merge_status '*_recheck', 'unchecked',
+    'checking'). Until then the last known answer stands; a checked status replaces it."""
+    svc, store, rid, mr = env["svc"], env["store"], env["repo_id"], env["mr"]
+    await svc.refresh_repo(rid)
+    assert store.mr(rid, 7)["has_conflicts"] and store.mr(rid, 8)["has_conflicts"]
+    mr.update(has_conflicts=False, merge_status="cannot_be_merged_recheck", detailed_merge_status="draft_status")
+    await svc.refresh_repo(rid)
+    assert store.mr(rid, 7)["has_conflicts"] and store.mr(rid, 8)["has_conflicts"]
+    mr.update(merge_status="checking", detailed_merge_status="checking")
+    await svc.refresh_repo(rid)
+    assert store.mr(rid, 8)["has_conflicts"]
+    mr.update(merge_status="can_be_merged", detailed_merge_status="mergeable")
+    await svc.refresh_repo(rid)
+    assert not store.mr(rid, 7)["has_conflicts"] and not store.mr(rid, 8)["has_conflicts"]

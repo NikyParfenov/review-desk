@@ -12,7 +12,7 @@ Terms used in code and UI.
 | mode `no-changes` | nothing new; no agent. Verdict waiting_for_author if my threads are open |
 | interdiff | diff of MR diffs (my-comment version vs now), so rebases add nothing |
 | finding | one candidate issue from the agent; `dropped` = rejected by verification, kept for transparency |
-| ⚠ / ↻ in Status | merge conflicts / needs a rebase, from GitLab `has_conflicts` / `detailed_merge_status` (no extra calls) |
+| ⚠ / ↻ in Status | merge conflicts / needs a rebase, from GitLab `has_conflicts` / `detailed_merge_status` (no extra calls). GitLab says "no conflicts" until it re-checks an MR (`merge_status` unchecked / checking / `*_recheck`): meanwhile the last known ⚠ stays; the MR list asks for that re-check (`with_merge_status_recheck`) |
 | Line comments / One message | post mode: findings on their code lines (line-less ones in the general comment), or all findings in the general comment; the general comment always starts with the verdict and its summary |
 | thread / comment | how the general comment is posted: a resolvable thread (default when it holds an important or critical finding) or a plain comment (minors only); a checkbox in the publish dialog overrides it. Line comments are always threads in GitLab |
 | stale review | MR head moved after the review finished |

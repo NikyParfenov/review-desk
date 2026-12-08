@@ -32,7 +32,21 @@ MAX_CONCURRENCY = 10
 
 
 def merge_info(mr: dict) -> dict:
-    return {"has_conflicts": bool(mr.get("has_conflicts")), "merge_status": mr.get("detailed_merge_status")}
+    return {"has_conflicts": bool(mr.get("has_conflicts")), "merge_status": mr.get("detailed_merge_status"),
+            "merge_check": mr.get("merge_status")}
+
+
+UNCHECKED = ("unchecked", "checking", "cannot_be_merged_recheck", "cannot_be_merged_rechecking")
+
+
+def settle_conflicts(state: dict, old: dict | None) -> dict:
+    """GitLab reports has_conflicts=false until it has re-checked an MR (e.g. after the target branch moved), and MR
+    lists don't trigger that check. While unchecked, keep the last known answer; 'cannot_be_merged_recheck' alone
+    already says it could not be merged."""
+    if state.get("merge_check") in UNCHECKED or state.get("merge_status") in UNCHECKED:
+        state["has_conflicts"] = bool((old or {}).get("has_conflicts")) or \
+            str(state.get("merge_check")).startswith("cannot_be_merged")
+    return state
 
 
 def computed_verdict(findings: list[dict]) -> str:
@@ -158,6 +172,8 @@ class Service:
                                     "author": m["author"]["username"], "created_at": m.get("created_at"), **merge_info(m), "mode": "error", "error": str(e),
                                     "approved_by_me": False}
                 states = list(await asyncio.gather(*(one(m) for m in listed)))
+                known = {m["iid"]: m for m in self.store.mrs(repo_id)}
+                states = [settle_conflicts(s, known.get(s["iid"])) for s in states]
                 states += await self._merged(gl, me)
             self.store.replace_mrs(repo_id, states)
             return states
@@ -232,7 +248,7 @@ class Service:
                     git = self.git(repo, gl)
                     state = await mr_state(gl, git, iid, me, with_context=True)
                 idiff = state.pop("_interdiff")
-                self.store.put_mr(repo["id"], state)
+                self.store.put_mr(repo["id"], settle_conflicts(state, self.store.mr(repo["id"], iid)))
                 self.store.set_review(review_id, head_sha=state["head_sha"], mode=state["mode"])
 
                 if state["mode"] == "no-changes":
@@ -349,7 +365,7 @@ class Service:
             return
         if state.get("draft"):
             state["mode"] = "draft"  # as refresh_repo lists drafts: reviewed by hand only
-        self.store.put_mr(repo["id"], state)
+        self.store.put_mr(repo["id"], settle_conflicts(state, self.store.mr(repo["id"], iid)))
 
     async def sync_posted(self, review_id: int) -> int:
         """Forget 'posted' for findings whose GitLab comment was deleted, so they can be published again in either mode.
