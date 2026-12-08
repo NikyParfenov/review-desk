@@ -1114,10 +1114,10 @@ async def test_gitlab_quick_actions_in_posted_text_are_neutralised(env):
     bodies = [b["body"] for p, b in posted if "body" in b]
     assert len(bodies) == 2
     for body in bodies:
-        assert not any(line.lstrip().startswith("/") and "keep in code" not in line for line in body.splitlines())
+        assert not any(line.lstrip().startswith("/") for line in body.splitlines())
     general = next(b for b in bodies if "Fine." in b)
     assert "\\/merge" in general and "  \\/approve" in general and "\\/label ~x" in general
-    assert "\n/keep in code\n" in general  # code blocks are shown as written: GitLab ignores commands there
+    assert "\n\\/keep in code\n" in general  # code blocks too: no guessing where GitLab sees one
     assert "\\/close" in next(b for b in bodies if b is not general)
 
 

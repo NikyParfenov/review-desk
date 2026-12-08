@@ -12,18 +12,10 @@ class GitLabError(Exception):
 
 
 def no_quick_actions(body: str) -> str:
-    """Escape a leading '/' on every line outside code blocks, so agent-written text can't act as a GitLab quick
-    action (/merge, /approve, /close...). Markdown shows '\\/' as '/'; GitLab ignores commands inside code blocks."""
-    out, fence = [], None
-    for line in body.split("\n"):
-        m = re.match(r"\s*(`{3,}|~{3,})", line)
-        if m:
-            mark = m.group(1)[0]
-            fence = None if fence == mark else (fence or mark)
-        elif fence is None:
-            line = re.sub(r"^(\s*)/", r"\1\\/", line)
-        out.append(line)
-    return "\n".join(out)
+    """Escape a leading '/' on every line, so agent-written text can't act as a GitLab quick action (/merge, /approve,
+    /close...). Markdown shows '\\/' as '/'. Code blocks get it too (they show the backslash): guessing where GitLab
+    sees a block, and skipping it, is how a command would slip through."""
+    return "\n".join(re.sub(r"^(\s*)/", r"\1\\/", line) for line in body.split("\n"))
 
 
 class GitLab:
