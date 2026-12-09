@@ -617,6 +617,11 @@ $("#previewBtn").onclick = () => guard(async () => {
     `<label class="check" title="${esc(t.comment)}"><input type="checkbox" data-resolve="${esc(t.id)}" ${t.checked ? "checked" : ""}>
       ${t.where ? `<code>${esc(t.where)}</code>` : "general thread"} <b>${esc(THREAD[t.status] || t.status)}</b>
       <span class="hint">${esc(t.comment)}</span></label>`).join("") : "";
+  // earlier threads not offered, with the reason: an empty list is never a mystery
+  if (p.resolve_skipped?.length) $("#resolveList").innerHTML += `<details class="skipped"><summary class="hint">
+    ${p.resolve.length ? "Not offered" : "No earlier threads to resolve"}: ${p.resolve_skipped.length}</summary><ul>`
+    + p.resolve_skipped.map((t) => `<li title="${esc(t.comment)}">${t.where ? `<code>${esc(t.where)}</code>` : "general thread"}
+      — ${esc(t.reason)}</li>`).join("") + "</ul></details>";
   $("#threadHint").textContent = p.thread ? "on: this comment has an important or critical finding"
     : "off: no important or critical finding in this comment (line comments are threads anyway)";
   $("#publishDialog").showModal();

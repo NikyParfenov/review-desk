@@ -990,7 +990,7 @@ async def test_verdict_alone_is_published_once_and_reset_when_deleted(env):
     store.set_review(rid, status="done", result=json.dumps({"verdict": "approve", "summary": "All good."}))
     for mode in ("single", "inline"):
         assert svc.preview(rid, mode) == {"inline": [], "general": "✅ **Verdict: Approve**\n\nAll good.", "thread": False,
-                                          "resolve": []}
+                                          "resolve": [], "resolve_skipped": []}
     report = await svc.publish(rid, "single")
     assert [p.rsplit("/", 1)[1] for p, _ in posted] == ["notes"] and report["general"].endswith("#note_102")
     assert store.review(rid)["verdict_url"] == report["general"]
@@ -1329,7 +1329,28 @@ async def test_earlier_threads_offered_for_resolving(env):
     rid2 = await follow_up_review(env, [{"thread_id": "d1", "status": "answered", "comment": "Explained."}])
     assert svc.preview(rid2, "single")["resolve"][0]["checked"] is False
     rid3 = await follow_up_review(env, [{"thread_id": "d1", "status": "not_addressed", "comment": "No."}])
-    assert svc.preview(rid3, "single")["resolve"] == []
+    assert [(t["id"], t["checked"]) for t in svc.preview(rid3, "single")["resolve"]] == [("d1", False)]  # user decides
+
+
+async def test_earlier_threads_not_offered_say_why(env):
+    """The dialog explains every earlier thread it doesn't offer, so an empty list is never a mystery."""
+    svc, discussions = env["svc"], env["discussions"]
+    discussions.append({"id": "d2", "notes": [{"id": 2, "system": False, "author": {"username": "alice"},
+                        "created_at": "2026-12-02T00:00:00Z", "body": "hm", "resolvable": True, "resolved": False}]})
+    discussions.append({"id": "d3", "notes": [{"id": 3, "system": False, "author": {"username": ME},
+                        "created_at": "2026-12-02T00:00:00Z", "body": "x", "resolvable": True, "resolved": True}]})
+    discussions.append({"id": "d4", "notes": [{"id": 4, "system": False, "author": {"username": ME},
+                        "created_at": "2026-12-02T00:00:00Z", "body": "plain note"}]})
+    rid = await follow_up_review(env, [{"thread_id": "d2", "status": "fixed", "comment": "theirs"},
+                                       {"thread_id": "d3", "status": "fixed", "comment": "done"},
+                                       {"thread_id": "d4", "status": "fixed", "comment": "done"},
+                                       {"thread_id": "gone", "status": "fixed", "comment": "?"}])
+    p = svc.preview(rid, "single")
+    assert p["resolve"] == []
+    why = {t["id"]: t["reason"] for t in p["resolve_skipped"]}
+    assert set(why) == {"d2", "d3", "d4", "gone"}
+    assert "someone else" in why["d2"] and "already resolved" in why["d3"]
+    assert "can't resolve" in why["d4"] and "not found" in why["gone"]
 
 
 async def test_publish_resolves_the_chosen_threads(env):

@@ -53,10 +53,12 @@ flowchart LR
    `no_quick_actions` (GitLab's own rule: every `\r` dropped, then a `/` in column 0 escaped on every line; indented
    lines and code comments untouched), so agent text can't run `/merge`, `/approve`, ... The general
    comment is a resolvable thread when it holds an important/critical finding (checkbox to override), else a plain note.
-   The publish dialog also lists my earlier threads still open in GitLab that the review rates `fixed` (ticked) or
-   `answered` (unticked); the ticked ones are resolved (`PUT .../discussions/:id?resolved=true`) after the comments
-   are posted, and a publish may consist of resolving alone. Threads others started are never offered. A merged MR
-   has no publish bar, and `publish` refuses it.
+   The publish dialog also lists my earlier threads the review assessed that are still open in GitLab: ticked when
+   rated `fixed`, unticked otherwise (a One-message review is one thread with many points, so a partly fixed one is
+   the user's call). The ticked ones are resolved (`PUT .../discussions/:id?resolved=true`) after the comments are
+   posted, and a publish may consist of resolving alone. Threads others started, already resolved, plain notes and
+   threads gone from GitLab are not offered; the dialog lists them with the reason. A merged MR has no publish bar,
+   and `publish` refuses it.
    After posting, the MR's status is read again (New → No changes) without waiting for a Refresh. Posted ones are not reposted. Opening a
    review panel calls `sync-posted` (one discussions read): findings whose note no longer exists in GitLab lose
    `posted_url` and can be published again in either mode; a deleted verdict note clears `verdict_url` the same way.

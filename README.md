@@ -50,7 +50,7 @@ verification stay one click away.
 
 **Publish.** A preview of exactly what goes to GitLab: line comments, then one general comment that opens with the
 verdict, posted as a resolvable thread when it carries an important or critical finding. Your earlier threads the
-review found fixed are ticked for resolving in the same step (answered ones are offered, unticked). Merged MRs have
+review found fixed are ticked for resolving in the same step; the other open ones are listed unticked. Merged MRs have
 nothing to publish.
 
 <picture>

@@ -74,7 +74,9 @@ def inline_body(f: dict) -> str:
 VERDICT_LINE = {"approve": "✅ **Verdict: Approve**", "request_changes": "❌ **Verdict: Request changes**"}
 
 # earlier threads of mine a follow-up review may offer to resolve on publish: status -> ticked by default
-RESOLVE_DEFAULT = {"fixed": True, "answered": False}
+# every earlier thread of mine still open is offered on publish; only "fixed" is ticked. A One-message review is one
+# thread holding many points, so the agent may call it not_addressed while most of it is fixed: the user decides.
+RESOLVE_DEFAULT = {"fixed": True, "answered": False, "not_addressed": False, "disputed": False}
 
 POST_MODES = ("inline", "single")  # line comments (+ one note for findings without a line) | everything in one note
 
@@ -373,24 +375,39 @@ class Service:
         """The general MR comment: the verdict header (until it is posted), then the findings not posted on a line."""
         return "\n\n".join(p for p in (self._verdict_header(review_id), general_note(general) if general else "") if p)
 
-    def _resolvable(self, review: dict) -> list[dict]:
-        """Earlier threads I started that are still open in GitLab and that the review found fixed (ticked) or answered
-        (offered, unticked). Resolving someone else's thread is not ours to do."""
+    def _resolvable(self, review: dict, skipped: list | None = None) -> list[dict]:
+        """Earlier threads I started that are still open in GitLab: ticked when the review found them fixed, offered
+        unticked otherwise. Resolving someone else's thread is not ours to do. Every earlier thread not offered goes
+        into `skipped` with the reason, so the dialog can say why."""
         threads = {t["id"]: t for t in (self.store.mr(review["repo_id"], review["iid"]) or {}).get("threads", [])}
         out = []
         for p in (review.get("result") or {}).get("previous_threads") or []:
             t = threads.get(p.get("thread_id"))
-            if p.get("status") in RESOLVE_DEFAULT and t and t.get("started_by_me") and t.get("resolved") is False:
-                where = (f"{t['file']}:{t['line']}" if t.get("line") else t["file"]) if t.get("file") else ""
+            where = ((f"{t['file']}:{t['line']}" if t.get("line") else t["file"]) if t.get("file") else "") if t else ""
+            if p.get("status") not in RESOLVE_DEFAULT:
+                reason = f"unknown status {p.get('status')!r}"
+            elif not t:
+                reason = "not found in GitLab at the last Refresh"
+            elif not t.get("started_by_me"):
+                reason = "started by someone else"
+            elif t.get("resolved") is None:
+                reason = "a plain comment: GitLab can't resolve it"
+            elif t.get("resolved"):
+                reason = "already resolved"
+            else:
                 out.append({"id": t["id"], "status": p["status"], "where": where, "comment": p.get("comment") or "",
                             "checked": RESOLVE_DEFAULT[p["status"]]})
+                continue
+            if skipped is not None:
+                skipped.append({"id": p.get("thread_id"), "where": where, "comment": p.get("comment") or "",
+                                "reason": reason})
         return out
 
     def preview(self, review_id: int, mode: str) -> dict:
         inline, general = self._split(review_id, mode)
         return {"inline": [{"id": f["id"], "where": location(f), "body": inline_body(f)} for f in inline],
                 "general": self._general_body(review_id, general), "thread": thread_by_default(general),
-                "resolve": self._resolvable(self.store.review(review_id))}
+                "resolve": self._resolvable(self.store.review(review_id), skipped := []), "resolve_skipped": skipped}
 
     async def publish(self, review_id: int, mode: str, general_override: str | None = None,
                       as_thread: bool | None = None, resolve: list[str] | None = None) -> dict:

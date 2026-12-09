@@ -193,3 +193,5 @@ button.icon { font-size: 15px; line-height: 1; padding: 2px 7px; }
 dialog label.check { flex-direction: row; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--text); }
 dialog label.check .hint { margin-left: 4px; }
 #resolveList label.check .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+#resolveList details.skipped { margin-top: 8px; }
+#resolveList details.skipped ul { margin: 4px 0 0 18px; padding: 0; color: var(--muted); font-size: 12px; }
