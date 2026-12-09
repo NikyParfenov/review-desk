@@ -619,7 +619,7 @@ $("#previewBtn").onclick = () => guard(async () => {
   $("#resolveWrap").classList.toggle("hidden", !p.resolve.length && !p.resolve_skipped.length);
   $("#resolveAll").checked = p.resolve.length > 0;
   $("#resolveAll").disabled = !p.resolve.length;
-  $("#resolveCount").textContent = `(${p.resolve.length})`;
+  $("#resolveCount").textContent = `(threads: ${p.resolve.length})`;
   $("#resolvePop").innerHTML = (p.resolve.length ? "<ul>" + p.resolve.map((t) =>
     `<li>${thr(t)} <b>${esc(THREAD[t.status] || t.status)}</b> <span class="muted">${esc(t.comment)}</span></li>`).join("") + "</ul>" : "")
     + (p.resolve_skipped.length ? `<div class="muted">Not offered:</div><ul>` + p.resolve_skipped.map((t) =>

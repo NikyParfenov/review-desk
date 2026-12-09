@@ -87,6 +87,7 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 dialog label { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
 dialog label input, dialog label select, dialog label textarea { color: var(--text); }
 #publishDialog { width: min(820px, 96vw); }
+#publishDialog #generalBody { height: max(280px, min(600px, calc(100vh - 340px))); } /* twice the old 14 rows, if the window fits */
 #inlineList .il { border-bottom: 1px solid var(--line); padding: 6px 0; }
 #inlineList .il pre { white-space: pre-wrap; margin: 4px 0 0; font: 12px ui-monospace, Menlo, monospace; }
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg);
@@ -192,12 +193,13 @@ button.posted:hover { border-color: var(--accent); } /* the same hover as every 
 button.icon { font-size: 15px; line-height: 1; padding: 2px 7px; }
 dialog label.check { flex-direction: row; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--text); }
 dialog label.check .hint { margin-left: 4px; }
-.resolve-wrap { position: relative; }
+.resolve-wrap { position: relative; display: flex; align-items: center; gap: 4px; }
+.resolve-count { font-size: 12px; color: var(--muted); cursor: help; border-bottom: 1px dotted var(--muted); }
 .resolve-wrap label.check { margin: 0; }
 .resolve-pop { display: none; position: absolute; bottom: calc(100% + 6px); left: 0; width: min(560px, 80vw); z-index: 5;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
 .resolve-pop:empty { display: none !important; }
-.resolve-wrap:hover .resolve-pop { display: block; }
+.resolve-count:hover + .resolve-pop { display: block; } /* only the count opens it: passing by the label doesn't */
 .resolve-pop ul { margin: 2px 0 6px 16px; padding: 0; }
 .resolve-pop li { margin: 2px 0; }
