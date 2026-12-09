@@ -192,6 +192,12 @@ button.posted:hover { border-color: var(--accent); } /* the same hover as every 
 button.icon { font-size: 15px; line-height: 1; padding: 2px 7px; }
 dialog label.check { flex-direction: row; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--text); }
 dialog label.check .hint { margin-left: 4px; }
-#resolveList label.check .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
-#resolveList details.skipped { margin-top: 8px; }
-#resolveList details.skipped ul { margin: 4px 0 0 18px; padding: 0; color: var(--muted); font-size: 12px; }
+.resolve-wrap { position: relative; }
+.resolve-wrap label.check { margin: 0; }
+.resolve-pop { display: none; position: absolute; bottom: calc(100% + 6px); left: 0; width: min(560px, 80vw); z-index: 5;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
+.resolve-pop:empty { display: none !important; }
+.resolve-wrap:hover .resolve-pop { display: block; }
+.resolve-pop ul { margin: 2px 0 6px 16px; padding: 0; }
+.resolve-pop li { margin: 2px 0; }

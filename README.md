@@ -49,9 +49,9 @@ verification stay one click away.
 </picture>
 
 **Publish.** A preview of exactly what goes to GitLab: line comments, then one general comment that opens with the
-verdict, posted as a resolvable thread when it carries an important or critical finding. Your earlier threads the
-review found fixed are ticked for resolving in the same step; the other open ones are listed unticked. Merged MRs have
-nothing to publish.
+verdict, posted as a resolvable thread when it carries an important or critical finding. A "Resolve my earlier
+threads" checkbox (on by default, hover to see which) resolves your open threads from the last review in the same
+step. Merged MRs have nothing to publish.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/publish-dialog-dark.png">

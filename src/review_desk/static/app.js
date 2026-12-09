@@ -555,8 +555,8 @@ let postMode = localStorage.getItem("postMode") === "single" ? "single" : "inlin
 // the verdict + summary open the general comment until they are posted
 const hasVerdict = (r) => ["approve", "request_changes"].includes(r.result?.verdict);
 // earlier threads of mine, still open, that the review found fixed or answered: offered for resolving on publish
-const resolvable = () => (detail?.review.result?.previous_threads || []).filter((p) => ["fixed", "answered"].includes(p.status)
-  && detail.threads[p.thread_id]?.started_by_me && detail.threads[p.thread_id]?.resolved === false);
+let publishResolve = []; // ids of the earlier threads the open publish dialog offers
+const resolvable = () => (detail?.review.result?.previous_threads || []).filter((p) => detail.threads[p.thread_id]?.started_by_me && detail.threads[p.thread_id]?.resolved === false);
 
 function updateSelCount() {
   $("#postMode").querySelectorAll("[data-post]").forEach((b) => b.classList.toggle("on", b.dataset.post === postMode));
@@ -613,15 +613,17 @@ $("#previewBtn").onclick = () => guard(async () => {
     : postMode === "single" ? "" : '<p class="muted">No line comments.</p>';
   $("#generalBody").value = p.general;
   $("#asThread").checked = p.thread;
-  $("#resolveList").innerHTML = p.resolve.length ? `<h3>Resolve my earlier threads</h3>` + p.resolve.map((t) =>
-    `<label class="check" title="${esc(t.comment)}"><input type="checkbox" data-resolve="${esc(t.id)}" ${t.checked ? "checked" : ""}>
-      ${t.where ? `<code>${esc(t.where)}</code>` : "general thread"} <b>${esc(THREAD[t.status] || t.status)}</b>
-      <span class="hint">${esc(t.comment)}</span></label>`).join("") : "";
-  // earlier threads not offered, with the reason: an empty list is never a mystery
-  if (p.resolve_skipped?.length) $("#resolveList").innerHTML += `<details class="skipped"><summary class="hint">
-    ${p.resolve.length ? "Not offered" : "No earlier threads to resolve"}: ${p.resolve_skipped.length}</summary><ul>`
-    + p.resolve_skipped.map((t) => `<li title="${esc(t.comment)}">${t.where ? `<code>${esc(t.where)}</code>` : "general thread"}
-      — ${esc(t.reason)}</li>`).join("") + "</ul></details>";
+  // one checkbox resolves every offered thread; the threads (and why others aren't offered) show on hover
+  publishResolve = p.resolve.map((t) => t.id);
+  const thr = (t) => `${t.where ? `<code>${esc(t.where)}</code>` : "general thread"}`;
+  $("#resolveWrap").classList.toggle("hidden", !p.resolve.length && !p.resolve_skipped.length);
+  $("#resolveAll").checked = p.resolve.length > 0;
+  $("#resolveAll").disabled = !p.resolve.length;
+  $("#resolveCount").textContent = `(${p.resolve.length})`;
+  $("#resolvePop").innerHTML = (p.resolve.length ? "<ul>" + p.resolve.map((t) =>
+    `<li>${thr(t)} <b>${esc(THREAD[t.status] || t.status)}</b> <span class="muted">${esc(t.comment)}</span></li>`).join("") + "</ul>" : "")
+    + (p.resolve_skipped.length ? `<div class="muted">Not offered:</div><ul>` + p.resolve_skipped.map((t) =>
+      `<li class="muted">${thr(t)} — ${esc(t.reason)}</li>`).join("") + "</ul>" : "");
   $("#threadHint").textContent = p.thread ? "on: this comment has an important or critical finding"
     : "off: no important or critical finding in this comment (line comments are threads anyway)";
   $("#publishDialog").showModal();
@@ -631,7 +633,7 @@ $("#confirmPublish").onclick = () => guard(async () => {
   $("#confirmPublish").disabled = true;
   try {
     const rep = await api("POST", `/api/reviews/${openReview}/publish`, { mode: postMode, general_body: $("#generalBody").value, as_thread: $("#asThread").checked,
-      resolve: [...document.querySelectorAll("#resolveList [data-resolve]:checked")].map((c) => c.dataset.resolve) });
+      resolve: $("#resolveAll").checked ? publishResolve : [] });
     const bad = rep.inline.filter((i) => i.error).length;
     $("#publishDialog").close();
     const rbad = rep.resolve_errors.length;

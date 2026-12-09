@@ -99,8 +99,11 @@
   <label class="check" title="A thread can be resolved, so the author has to answer or fix it. Line comments are always threads in GitLab.">
     <input type="checkbox" id="asThread"> Post as a thread (resolvable)
     <span class="hint" id="threadHint"></span></label>
-  <div id="resolveList"></div>
   <div class="row">
+    <span class="resolve-wrap" id="resolveWrap">
+      <label class="check"><input type="checkbox" id="resolveAll"> Resolve my earlier threads <span id="resolveCount" class="hint"></span></label>
+      <div class="resolve-pop" id="resolvePop"></div>
+    </span>
     <span class="grow"></span>
     <button type="button" id="cancelPublish">Cancel</button>
     <button type="button" id="confirmPublish" class="primary">Publish</button>
