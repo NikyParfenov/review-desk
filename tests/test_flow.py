@@ -1519,3 +1519,35 @@ async def test_threads_rated_fixed_or_answered_do_not_wait_for_the_author(env):
             "verdict": "approve", "summary": "", "previous_threads": [{"thread_id": "d1", "status": status, "comment": ""}]}))
         row = next(m for r in svc.overview() if r["repo"]["id"] == rid for m in r["mrs"] if m["iid"] == 7)
         assert row["open_threads"] == []
+
+
+def _row(svc, rid, iid):
+    return next(m for r in svc.overview() if r["repo"]["id"] == rid for m in r["mrs"] if m["iid"] == iid)
+
+
+async def test_waiting_turns_into_a_verdict_once_my_threads_are_resolved(env):
+    """Waiting means: my open threads wait for the author. Resolved after the review, it no longer holds: the row
+    shows the verdict of the review's own findings, the review itself stays as it was."""
+    svc, store, rid, discussions = env["svc"], env["store"], env["repo_id"], env["discussions"]
+    await svc.refresh_repo(rid)
+    review = store.add_review(rid, 7, env["head2"], "replies", "claude")
+    store.set_review(review, status="done", result=json.dumps({
+        "verdict": "waiting_for_author", "summary": "",
+        "previous_threads": [{"thread_id": "d1", "status": "not_addressed", "comment": ""}]}))
+    assert _row(svc, rid, 7)["review"].get("verdict_now") is None  # d1 still open: Waiting stands
+    discussions[0]["notes"][0]["resolved"] = True  # I resolved it in GitLab (or by Publish)
+    await svc.refresh_repo(rid)
+    assert _row(svc, rid, 7)["review"]["verdict_now"] == "approve"
+    assert store.review(review)["result"]["verdict"] == "waiting_for_author"
+    store.add_findings(review, [{"severity": "important", "file": "app.py", "line": 2, "title": "t", "body": "b"}])
+    assert _row(svc, rid, 7)["review"]["verdict_now"] == "request_changes"
+
+
+async def test_no_changes_waiting_turns_into_no_changes_once_resolved(env):
+    svc, store, rid, discussions = env["svc"], env["store"], env["repo_id"], env["discussions"]
+    await svc.refresh_repo(rid)
+    review = store.add_review(rid, 7, env["head2"], "no-changes", "claude")
+    store.set_review(review, status="done", result=json.dumps({"verdict": "waiting_for_author", "summary": ""}))
+    discussions[0]["notes"][0]["resolved"] = True
+    await svc.refresh_repo(rid)
+    assert _row(svc, rid, 7)["review"]["verdict_now"] == "no_changes"

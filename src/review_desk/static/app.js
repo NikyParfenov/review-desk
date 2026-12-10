@@ -82,11 +82,14 @@ function reviewCell(m) {
   if (r.status === "queued") return '<span class="badge b-queued">⏳ queued</span>';
   if (r.status === "running") return `<span class="badge b-running"><span class="spin"></span>reviewing · ${esc(BACKEND_NAME[r.backend] || r.backend)}</span>`;
   if (r.status === "failed") return `<span class="badge b-failed" title="${esc(r.error)}">failed</span>`;
-  const v = r.result?.verdict;
+  // Waiting whose threads I resolved since: the server says what the review's own findings make of it
+  const v = r.verdict_now || r.result?.verdict;
+  const why = r.verdict_now ? `${VERDICT[v] || v}: your open threads were resolved after this review (it said Waiting for author)`
+    : VERDICT[v] || v || "";
   const label = VERDICT_SHORT[v] || VERDICT[v] || v || "done";
   if (r.stale) // the verdict itself shows it: a second word would wrap the cell
-    return `<span class="badge outdated" title="${esc(VERDICT[v] || v || "")}, but new commits were pushed after this review: run it again">↻ ${esc(label)}</span>`;
-  return `<span class="badge ${VERDICT_CLS[v] || ""}" title="${esc(VERDICT[v] || v || "")}">${esc(label)}</span>`;
+    return `<span class="badge outdated" title="${esc(why)}, but new commits were pushed after this review: run it again">↻ ${esc(label)}</span>`;
+  return `<span class="badge ${VERDICT_CLS[v] || ""}" title="${esc(why)}">${esc(label)}</span>`;
 }
 
 // findings by severity and the button that opens the review panel
