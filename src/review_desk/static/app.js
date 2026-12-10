@@ -170,8 +170,8 @@ function repoCard({ repo, mrs, has_token, refreshing, refreshed_at, refresh_erro
     </div>
     <div class="repo-body">
     ${shown.length ? `<div class="scroll"><table class="mrs">
-      <colgroup><col><col class="c-author"><col class="c-date"><col class="c-date"><col class="c-status"><col class="c-flags"><col class="c-appr"><col class="c-verdict"><col class="c-comments"><col class="c-actions"></colgroup>
-      <tr><th>Merge request</th><th>Author</th><th>Created</th><th>Merged</th><th>Status</th><th class="flags" title="Merge conflicts or a needed rebase, and the pipeline of the current commit">Checks</th><th>Approved</th><th>AI Verdict</th><th>AI Comments</th><th></th></tr>
+      <colgroup><col><col class="c-author"><col class="c-date"><col class="c-status"><col class="c-flags"><col class="c-appr"><col class="c-verdict"><col class="c-comments"><col class="c-actions"></colgroup>
+      <tr><th>Merge request</th><th>Author</th><th title="Created; for a merged MR, the day it was merged">Date</th><th>Status</th><th class="flags" title="Merge conflicts or a needed rebase, and the pipeline of the current commit">Checks</th><th>Approved</th><th>AI Verdict</th><th>AI Comments</th><th></th></tr>
       ${sortMrs(shown).map((m) => row(repo, m)).join("")}
     </table></div>` : '<p class="muted" style="padding:0 14px">No MRs where you are a reviewer (or the list has not been refreshed yet).</p>'}
     </div>
@@ -219,6 +219,10 @@ const sortMrs = (mrs) => [...mrs.filter((m) => m.mode !== "merged"),
   ...mrs.filter((m) => m.mode === "merged").sort((a, b) => b.merged_at.localeCompare(a.merged_at))];
 
 const day = (iso) => iso ? `<span class="muted" title="${esc(new Date(iso).toLocaleString())}">${esc(new Date(iso).toLocaleDateString())}</span>` : '<span class="muted">—</span>';
+
+// one Date column: created, or for a merged MR the day it was merged (both on hover)
+const plainDay = (iso) => iso ? new Date(iso).toLocaleDateString() : "—";
+const mergedDay = (m) => `<span class="muted" title="Created ${esc(plainDay(m.created_at))} · merged ${esc(plainDay(m.merged_at))}">${esc(plainDay(m.merged_at))}</span>`;
 
 // Approved column: who approved, and (for open MRs) the approve / unapprove toggle itself
 function approvedCell(repo, m) {
@@ -280,8 +284,7 @@ function row(repo, m) {
   return `<tr class="${m.draft ? "draft" : ""} ${merged ? "merged" : ""}">
     <td class="mr" title="${esc(m.description_preview ? `${m.title}\n\n${m.description_preview}` : m.title)}"><div class="mr-title" data-mr="${repo.id}:${m.iid}"><a href="${esc(m.url)}" target="_blank">!${m.iid}</a> ${esc(m.title)}</div></td>
     <td>${esc(m.author)}</td>
-    <td>${day(m.created_at)}</td>
-    <td>${merged ? day(m.merged_at) : ""}</td>
+    <td>${merged ? mergedDay(m) : day(m.created_at)}</td>
     <td><span class="badge b-${m.mode}"${err}>${MODE[m.mode] || m.mode}</span></td>
     <td class="flags">${flagsCell(m)}</td>
     <td>${approvedCell(repo, m)}</td>

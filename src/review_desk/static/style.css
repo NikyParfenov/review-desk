@@ -130,18 +130,18 @@ h2.project .muted { font-size: 12px; font-weight: 400; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* same column grid in every repo card */
-table.mrs { table-layout: fixed; min-width: 1460px; }
+table.mrs { table-layout: fixed; min-width: 1335px; }
 td.actions .act { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 td.actions select, td.actions button { flex: none; }
-td.actions select.skill { flex: 0 1 150px; min-width: 0; text-overflow: ellipsis; }
+td.actions select.skill { flex: 0 1 120px; min-width: 0; text-overflow: ellipsis; }
 /* one line; a title that does not fit scrolls sideways (trackpad, Shift+wheel), thin scrollbar on hover */
 table.mrs td.mr .mr-title { overflow-x: auto; white-space: nowrap; scrollbar-width: none; padding-bottom: 2px; }
 table.mrs td.mr .mr-title:hover { scrollbar-width: thin; }
 table.mrs td.mr .mr-title::-webkit-scrollbar { height: 0; }
 table.mrs td.mr .mr-title:hover::-webkit-scrollbar { height: 4px; }
 table.mrs td.mr .mr-title::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
-col.c-author { width: 120px; } col.c-date { width: 100px; } col.c-status { width: 110px; } col.c-flags { width: 56px; }
-col.c-appr { width: 135px; } col.c-verdict { width: 125px; } col.c-comments { width: 260px; } col.c-actions { width: 300px; }
+col.c-author { width: 110px; } col.c-date { width: 100px; } col.c-status { width: 110px; } col.c-flags { width: 56px; }
+col.c-appr { width: 135px; } col.c-verdict { width: 120px; } col.c-comments { width: 260px; } col.c-actions { width: 270px; }
 /* the Open button always stays visible; if the column is too narrow, the counts give way */
 td.comments .cmts { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 td.comments .cmts .counts { min-width: 0; overflow: hidden; margin-right: 0; }
