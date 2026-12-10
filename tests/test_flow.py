@@ -1489,3 +1489,33 @@ async def test_a_branch_named_like_a_merge_ref_is_not_the_head(env):
                            _pipeline(13, "f" * 40, "success", ref="refs/merge-requests/8/merge")]
     states = {s["iid"]: s for s in await env["svc"].refresh_repo(env["repo_id"])}
     assert states[7]["pipeline"] is None
+
+
+async def test_overview_lists_my_open_threads_for_the_row(env):
+    """A Waiting verdict with zero new comments must still say what holds the MR: my open threads, with the review's
+    assessment when it has one."""
+    svc, store, rid, discussions = env["svc"], env["store"], env["repo_id"], env["discussions"]
+    discussions[0]["notes"].append({"id": 2, "system": False, "author": {"username": "alice"},
+                                    "created_at": "2026-12-02T01:00:00Z", "body": "it is on purpose",
+                                    "resolvable": True, "resolved": False})
+    await svc.refresh_repo(rid)
+    review = store.add_review(rid, 7, env["head2"], "replies", "claude")
+    store.set_review(review, status="done", result=json.dumps({
+        "verdict": "waiting_for_author", "summary": "",
+        "previous_threads": [{"thread_id": "d1", "status": "disputed", "comment": "not convincing"}]}))
+    row = next(m for r in svc.overview() if r["repo"]["id"] == rid for m in r["mrs"] if m["iid"] == 7)
+    assert row["open_threads"] == [{"where": "app.py:2", "first": "why 2?", "last": "alice: it is on purpose",
+                                    "status": "disputed"}]
+    assert "threads" not in row  # the full threads stay on the server
+
+
+async def test_threads_rated_fixed_or_answered_do_not_wait_for_the_author(env):
+    """Fixed or answered, a thread waits for me to resolve it, not for the author: not in the row's open threads."""
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    await svc.refresh_repo(rid)
+    for status in ("fixed", "answered"):
+        review = store.add_review(rid, 7, env["head2"], "follow-up", "claude")
+        store.set_review(review, status="done", result=json.dumps({
+            "verdict": "approve", "summary": "", "previous_threads": [{"thread_id": "d1", "status": status, "comment": ""}]}))
+        row = next(m for r in svc.overview() if r["repo"]["id"] == rid for m in r["mrs"] if m["iid"] == 7)
+        assert row["open_threads"] == []

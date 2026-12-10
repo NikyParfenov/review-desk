@@ -90,16 +90,43 @@ function reviewCell(m) {
 }
 
 // findings by severity and the button that opens the review panel
+// my open threads, still waiting for the author: why a Waiting verdict can come with zero new comments
+function openThreadsMark(m) {
+  const t = m.mode === "merged" ? [] : m.open_threads || [];
+  if (!t.length) return "";
+  const items = t.map((x) => `<div class="ot-item"><code>${esc(x.where || "general thread")}</code>` +
+    `${x.status ? ` · <span class="ot-status">${esc(THREAD[x.status] || x.status)}</span>` : ""}` +
+    `<div>${esc(x.first)}</div>${x.last ? `<div class="muted">${esc(x.last)}</div>` : ""}</div>`).join("");
+  return `<span class="open-threads" tabindex="0" data-pop="${esc(`<div class="ot-head">Your open threads, waiting for the author</div>${items}`)}">↩ ${t.length} open</span>`;
+}
+
 function commentsCell(m) {
   const r = m.review;
-  if (!r || r.status === "queued" || r.status === "running") return "";
+  const mark = openThreadsMark(m);
+  if (!r || r.status === "queued" || r.status === "running") return mark ? `<div class="cmts">${mark}</div>` : "";
   if (r.status === "failed") return `<a href="#" data-open="${r.id}">details</a>`;
   const c = r.counts || {};
   const n = (c.critical ?? 0) + (c.important ?? 0) + (c.minor ?? 0);
   const posted = r.posted || (r.verdict_url ? 1 : 0); // findings, or just the verdict of a review without any
   const counts = `<span class="counts"><span class="sev-c">🔴 ${c.critical ?? 0}</span><span class="sev-i">🟠 ${c.important ?? 0}</span><span class="sev-m">🟡 ${c.minor ?? 0}</span></span> `; // zeros too: the column always reads the same
-  return `<div class="cmts">${counts}<button class="small ${posted ? "posted" : ""}" data-open="${r.id}" title="${posted ? (r.posted ? `Posted to GitLab: ${r.posted} of ${n} comment${n === 1 ? "" : "s"}` : "Verdict posted to GitLab") : `Open the review: ${n} comment${n === 1 ? "" : "s"}, nothing posted yet`}">${posted ? "Posted" : "Open"}</button></div>`;
+  return `<div class="cmts">${counts}${mark}<button class="small ${posted ? "posted" : ""}" data-open="${r.id}" title="${posted ? (r.posted ? `Posted to GitLab: ${r.posted} of ${n} comment${n === 1 ? "" : "s"}` : "Verdict posted to GitLab") : `Open the review: ${n} comment${n === 1 ? "" : "s"}, nothing posted yet`}">${posted ? "Posted" : "Open"}</button></div>`;
 }
+
+// one floating box for row hovers: a box inside the scrolling table would be cut off at the bottom rows
+const hoverPop = document.createElement("div");
+hoverPop.className = "hover-pop";
+document.body.appendChild(hoverPop);
+function showPop(el) {
+  hoverPop.innerHTML = el.dataset.pop;  // built from escaped values in openThreadsMark
+  hoverPop.style.display = "block";
+  const r = el.getBoundingClientRect(), w = hoverPop.offsetWidth, h = hoverPop.offsetHeight;
+  hoverPop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+  hoverPop.style.top = `${r.bottom + 6 + h > innerHeight ? r.top - h - 6 : r.bottom + 6}px`;
+}
+const hidePop = () => { hoverPop.style.display = "none"; };
+document.addEventListener("mouseover", (e) => { const el = e.target.closest?.("[data-pop]"); el ? showPop(el) : hidePop(); });
+document.addEventListener("focusin", (e) => { const el = e.target.closest?.("[data-pop]"); el ? showPop(el) : hidePop(); });
+document.addEventListener("scroll", hidePop, true);
 
 // collapsed repo cards and project groups, remembered across reloads
 const collapsed = new Set(JSON.parse(localStorage.getItem("collapsed") || "[]"));

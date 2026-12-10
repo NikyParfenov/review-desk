@@ -130,7 +130,7 @@ h2.project .muted { font-size: 12px; font-weight: 400; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* same column grid in every repo card */
-table.mrs { table-layout: fixed; min-width: 1400px; }
+table.mrs { table-layout: fixed; min-width: 1460px; }
 td.actions .act { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 td.actions select, td.actions button { flex: none; }
 td.actions select.skill { flex: 0 1 150px; min-width: 0; text-overflow: ellipsis; }
@@ -141,7 +141,7 @@ table.mrs td.mr .mr-title::-webkit-scrollbar { height: 0; }
 table.mrs td.mr .mr-title:hover::-webkit-scrollbar { height: 4px; }
 table.mrs td.mr .mr-title::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
 col.c-author { width: 120px; } col.c-date { width: 100px; } col.c-status { width: 110px; } col.c-flags { width: 56px; }
-col.c-appr { width: 135px; } col.c-verdict { width: 125px; } col.c-comments { width: 200px; } col.c-actions { width: 300px; }
+col.c-appr { width: 135px; } col.c-verdict { width: 125px; } col.c-comments { width: 260px; } col.c-actions { width: 300px; }
 /* the Open button always stays visible; if the column is too narrow, the counts give way */
 td.comments .cmts { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 td.comments .cmts .counts { min-width: 0; overflow: hidden; margin-right: 0; }
@@ -214,6 +214,13 @@ dialog label.check .hint { margin-left: 4px; }
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
 .resolve-pop:empty { display: none !important; }
+.open-threads { color: var(--orange); border-bottom: 1px dotted var(--orange); cursor: help; font-size: 12px; white-space: nowrap; flex: none; }
+.hover-pop { display: none; position: fixed; z-index: 20; width: min(420px, 90vw); background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.45;
+  box-shadow: 0 6px 20px rgba(0,0,0,.25); pointer-events: none; }
+.hover-pop .ot-head { color: var(--muted); margin-bottom: 4px; }
+.hover-pop .ot-item { padding: 4px 0; border-top: 1px solid var(--line); }
+.hover-pop .ot-status { color: var(--orange); }
 .resolve-count:hover + .resolve-pop { display: block; } /* only the count opens it: passing by the label doesn't */
 .resolve-pop ul { margin: 2px 0 6px 16px; padding: 0; }
 .resolve-pop li { margin: 2px 0; }

@@ -59,6 +59,30 @@ def keep_pipeline(state: dict, old: dict | None) -> dict:
     return state
 
 
+def _cut(text: str, n: int = 160) -> str:
+    text = " ".join((text or "").split())
+    return text if len(text) <= n else text[:n] + "…"
+
+
+def open_threads(mr: dict, review: dict | None) -> list[dict]:
+    """My open threads, short, for the row's hover: what still waits for the author (a Waiting verdict with no new
+    comments). The review's assessment is added when it rated the thread; one it rated fixed or answered waits for me
+    to resolve it, not for the author, and is left out."""
+    rated = {t.get("thread_id"): t.get("status") for t in ((review or {}).get("result") or {}).get("previous_threads") or []}
+    by_id = {t["id"]: t for t in mr.get("threads") or []}
+    out = []
+    for tid in mr.get("my_open_threads") or []:
+        t = by_id.get(tid)
+        if not t or not t.get("notes") or rated.get(tid) in ("fixed", "answered"):
+            continue
+        first, last = t["notes"][0], t["notes"][-1]
+        out.append({"where": f"{t['file']}:{t['line']}" if t.get("file") else "",
+                    "first": _cut(first["body"]),
+                    "last": f"{last['author']}: {_cut(last['body'])}" if len(t["notes"]) > 1 else "",
+                    "status": rated.get(tid)})
+    return out
+
+
 def computed_verdict(findings: list[dict]) -> str:
     live = {f["severity"] for f in findings if not f.get("dropped")}
     return "request_changes" if live & {"critical", "important"} else "approve"
@@ -579,7 +603,8 @@ class Service:
                     r = {**r, "counts": counts, "posted": posted, "stale": bool(m.get("head_sha")) and r["head_sha"] != m.get("head_sha")}
                 desc = (m.get("description") or "").strip()
                 mrs.append({**{k: v for k, v in m.items() if k not in ("threads", "description")},
-                            "description_preview": desc[:600] + ("…" if len(desc) > 600 else ""), "review": r})
+                            "description_preview": desc[:600] + ("…" if len(desc) > 600 else ""), "review": r,
+                            "open_threads": open_threads(m, r)})
             jira = bool(repo.get("jira_url") and repo.get("jira_email"))
             out.append({"repo": repo, "has_token": keychain.has_token(repo["id"]),
                         "has_jira_token": jira and keychain.has_jira_token(jira_base(repo["jira_url"]),
