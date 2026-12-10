@@ -97,6 +97,8 @@ def env(tmp_path, monkeypatch):
                 return httpx.Response(200, json=discussions)
             if p.endswith("/merge_requests/5/approvals"):
                 return httpx.Response(200, json={"approved_by": [{"user": {"username": ME}}]})
+            if p.endswith("/merge_requests/7/approvals") and any(d["id"] == "sys-approve" for d in discussions):
+                return httpx.Response(200, json={"approved_by": [{"user": {"username": ME}}]})  # approved via the app
             if p.endswith("/approvals"):
                 return httpx.Response(200, json={"approved_by": []})
         if req.method == "POST":
@@ -107,6 +109,9 @@ def env(tmp_path, monkeypatch):
             if p.endswith("/notes"):
                 return httpx.Response(201, json={"id": 102})
             if p.endswith("/approve"):
+                if p.endswith("/merge_requests/7/approve"):  # GitLab records it as a system note
+                    discussions.append({"id": "sys-approve", "notes": [{"id": 900, "system": True, "author": {"username": ME},
+                                        "created_at": "2026-12-05T00:00:00Z", "body": "approved this merge request"}]})
                 return httpx.Response(201, json={})
         if req.method == "PUT" and "/discussions/" in p:
             posted.append((p, dict(req.url.params) | json.loads(req.content or b"{}")))
@@ -1362,3 +1367,51 @@ async def test_publish_resolves_the_chosen_threads(env):
     assert puts and puts[0][1]["resolved"] in (True, "true") and report["resolved"] == ["d1"]
     assert not any("not-offered" in p for p, _ in posted)  # only threads the review offered
     assert report["general"]  # the verdict alone went out as well (not posted before)
+
+
+# ---------- an approval is a look at the MR, like a comment ----------
+
+async def test_my_approval_without_comments_means_no_changes(env):
+    """Approving without a comment: nothing new for me since then, so the MR is No changes, not New."""
+    svc, discussions = env["svc"], env["discussions"]
+    discussions.clear()
+    assert {s["iid"]: s for s in await svc.refresh_repo(env["repo_id"])}[7]["mode"] == "full"
+    discussions.append({"id": "s1", "notes": [{"id": 50, "system": True, "author": {"username": ME},
+                        "created_at": "2026-12-04T00:00:00Z", "body": "approved this merge request"}]})
+    discussions.append({"id": "s2", "notes": [{"id": 51, "system": True, "author": {"username": "alice"},
+                        "created_at": "2026-12-04T01:00:00Z", "body": "approved this merge request"}]})
+    s = {s["iid"]: s for s in await svc.refresh_repo(env["repo_id"])}[7]
+    assert s["mode"] == "no-changes" and s["threads"] == []  # system notes are not threads
+
+
+async def test_commits_after_my_approval_are_a_follow_up(env):
+    svc, discussions = env["svc"], env["discussions"]
+    discussions.clear()
+    discussions.append({"id": "s1", "notes": [{"id": 50, "system": True, "author": {"username": ME},
+                        "created_at": "2026-12-02T00:00:00Z", "body": "approved this merge request"}]})
+    assert {s["iid"]: s for s in await svc.refresh_repo(env["repo_id"])}[7]["mode"] == "follow-up"
+
+
+async def test_approve_from_the_dashboard_rereads_the_status(env):
+    svc, store, discussions = env["svc"], env["store"], env["discussions"]
+    discussions.clear()
+    await svc.refresh_repo(env["repo_id"])
+    assert store.mr(env["repo_id"], 7)["mode"] == "full"
+    await svc.approve(env["repo_id"], 7)
+    m = store.mr(env["repo_id"], 7)
+    assert m["mode"] == "no-changes" and m["approved_by_me"]
+
+
+async def test_quick_refresh_rereads_an_mr_i_approved_in_gitlab(env):
+    """Approving in GitLab doesn't move updated_at: a quick refresh that sees my new approval reads the MR in full."""
+    svc, store, discussions = env["svc"], env["store"], env["discussions"]
+    discussions.clear()
+    await svc.refresh_repo(env["repo_id"])
+    discussions.append({"id": "s1", "notes": [{"id": 50, "system": True, "author": {"username": ME},
+                        "created_at": "2026-12-04T00:00:00Z", "body": "approved this merge request"}]})
+    real = svc._approved_by
+    async def approved(gl, iid):
+        return [ME] if iid == 7 else await real(gl, iid)
+    svc._approved_by = approved
+    await svc.refresh_repo(env["repo_id"], quick=True)
+    assert store.mr(env["repo_id"], 7)["mode"] == "no-changes"

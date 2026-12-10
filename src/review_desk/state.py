@@ -1,8 +1,8 @@
 """Review state of one MR for the current user. Port of the original mr_state.py.
 
 mode:
-  full       - I never commented: review base..head
-  follow-up  - the author changed the MR diff since my last comment: review the interdiff + my threads
+  full       - I never commented or approved: review base..head
+  follow-up  - the author changed the MR diff since my last comment (or approval): review the interdiff + my threads
   replies    - code unchanged, but others replied in my threads
   no-changes - nothing new since my comments
 """
@@ -12,9 +12,18 @@ from .gitcache import GitCache
 from .providers.gitlab import GitLab
 
 
+APPROVED_NOTE = "approved this merge request"  # GitLab's system note on an approval
+
+
 def build_threads(discussions: list[dict], me: str):
+    """Threads of the MR and when I last looked at it: my last comment or approval (an approval without a comment
+    still means I saw this version, so the MR is not New any more)."""
     threads, my_last = [], None
     for d in discussions:
+        for n in d["notes"]:
+            if n["system"] and n["author"]["username"] == me and n.get("body", "").startswith(APPROVED_NOTE) \
+                    and (my_last is None or n["created_at"] > my_last):
+                my_last = n["created_at"]
         notes = [n for n in d["notes"] if not n["system"]]
         if not notes:
             continue

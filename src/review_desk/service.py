@@ -192,6 +192,9 @@ class Service:
                     if k := unchanged(m):  # approvals don't move updated_at: read them anyway
                         async with lim:
                             approved_by = await self._approved_by(gl, m["iid"])
+                        if (me in approved_by) != bool(k.get("approved_by_me")):
+                            k = None  # I (un)approved in GitLab: my approval counts as my last look, read it in full
+                    if k:
                         return {**k, "title": m["title"], "url": m["web_url"], **merge_info(m),
                                 "approved_by": approved_by, "approved_by_me": me in approved_by}
                     async with lim:
@@ -517,11 +520,13 @@ class Service:
             else:
                 await gl.approve(iid, state.get("head_sha"))
             me = await gl.me() if state else None
-        if state:
-            by = [u for u in state.get("approved_by", []) if u != me]
-            state["approved_by"] = by if undo else by + [me]
-            state["approved_by_me"] = not undo
-            self.store.put_mr(repo_id, state)
+            if state:
+                by = [u for u in state.get("approved_by", []) if u != me]
+                state["approved_by"] = by if undo else by + [me]
+                state["approved_by_me"] = not undo
+                self.store.put_mr(repo_id, state)
+                if state.get("mode") not in ("draft", "error"):
+                    await self._refresh_mr(repo, gl, iid)  # an approval is my last look: New -> No changes
 
     # overview for the UI
     def overview(self) -> list[dict]:

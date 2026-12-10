@@ -17,6 +17,7 @@ Initial public release.
 - General comment as a resolvable thread when it carries an important or critical finding, with a switch
 - Publishing also resolves your open threads from the last review (one checkbox, on by default); merged MRs
   have nothing to publish
+- Your approval counts as your last look: an MR approved without comments shows No changes, not New
 - GitLab quick actions in posted text are escaped
 - Auto-refresh while the dashboard tab is visible (off / 5 / 15 / 30 min, default 15): only changed MRs are re-read
   in full; each repo shows when it was last read

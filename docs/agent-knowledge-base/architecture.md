@@ -59,6 +59,8 @@ flowchart LR
    many points, so a partly fixed one is the user's call). Hovering it lists those threads with the rating, and the
    ones not offered with the reason (started by others, already resolved, plain notes, gone from GitLab). A publish
    may consist of resolving alone. A merged MR has no publish bar, and `publish` refuses it.
+   Approving from the dashboard reads the status again too: my approval counts as my last look (New → No changes;
+   new commits after it → Updated). A quick refresh that sees my approval appear or go reads that MR in full.
    After posting, the MR's status is read again (New → No changes) without waiting for a Refresh. Posted ones are not reposted. Opening a
    review panel calls `sync-posted` (one discussions read): findings whose note no longer exists in GitLab lose
    `posted_url` and can be published again in either mode; a deleted verdict note clears `verdict_url` the same way.
