@@ -75,6 +75,10 @@ class GitLab:
     async def discussions(self, iid: int) -> list[dict]:
         return await self._get_all(f"{self._mr(iid)}/discussions")
 
+    async def pipelines(self, iid: int) -> list[dict]:
+        """The MR's latest pipelines, newest first (one page is enough: only the newest matter)."""
+        return await self._req("GET", f"{self._mr(iid)}/pipelines", params={"per_page": 20})
+
     async def approvals(self, iid: int) -> dict:
         return await self._req("GET", f"{self._mr(iid)}/approvals")
 

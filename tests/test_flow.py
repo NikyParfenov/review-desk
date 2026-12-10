@@ -73,6 +73,7 @@ def env(tmp_path, monkeypatch):
          "resolvable": True, "resolved": False, "position": {"new_path": "app.py", "new_line": 2}}]}]
 
     jira = {}  # ticket key -> httpx.Response, for requests to the test Jira site
+    pipelines = []  # MR 7's pipelines, newest first, as GitLab lists them
 
     def handler(req: httpx.Request):
         if req.url.host == "jira.test":
@@ -95,6 +96,10 @@ def env(tmp_path, monkeypatch):
                 return httpx.Response(200, json=versions)
             if p.endswith("/discussions"):
                 return httpx.Response(200, json=discussions)
+            if p.endswith("/merge_requests/7/pipelines"):
+                return httpx.Response(200, json=pipelines)
+            if p.endswith("/pipelines"):
+                return httpx.Response(200, json=[])
             if p.endswith("/merge_requests/5/approvals"):
                 return httpx.Response(200, json={"approved_by": [{"user": {"username": ME}}]})
             if p.endswith("/merge_requests/7/approvals") and any(d["id"] == "sys-approve" for d in discussions):
@@ -124,7 +129,7 @@ def env(tmp_path, monkeypatch):
     repo_id = store.add_repo({"name": "x", "base_url": "https://gl", "path": "grp/x", "git_url": str(origin),
                               "backend": "claude"})
     return {"svc": svc, "store": store, "repo_id": repo_id, "posted": posted, "discussions": discussions, "requested": requested, "head2": head2, "head1": head1,
-            "base": base, "mr": mr, "jira": jira}
+            "base": base, "mr": mr, "jira": jira, "pipelines": pipelines}
 
 
 async def test_refresh_detects_follow_up(env):
@@ -1157,7 +1162,8 @@ async def test_quick_refresh_reads_only_changed_mrs(env):
     """Auto-refresh: an MR whose updated_at and head are unchanged keeps its state; only approvals are re-read."""
     svc, store, rid, mr, requested = env["svc"], env["store"], env["repo_id"], env["mr"], env["requested"]
     await svc.refresh_repo(rid)
-    full_calls = lambda: [p for _, p in requested if "merge_requests/7/" in p and not p.endswith("/approvals")]
+    full_calls = lambda: [p for _, p in requested if "merge_requests/7/" in p
+                          and not p.endswith(("/approvals", "/pipelines"))]
     requested.clear()
     await svc.refresh_repo(rid, quick=True)
     assert full_calls() == [] and any(p.endswith("merge_requests/7/approvals") for _, p in requested)
@@ -1415,3 +1421,71 @@ async def test_quick_refresh_rereads_an_mr_i_approved_in_gitlab(env):
     svc._approved_by = approved
     await svc.refresh_repo(env["repo_id"], quick=True)
     assert store.mr(env["repo_id"], 7)["mode"] == "no-changes"
+
+
+def _pipeline(id_, sha, status, ref="refs/merge-requests/7/head"):
+    return {"id": id_, "sha": sha, "ref": ref, "status": status, "web_url": f"https://gl/x/-/pipelines/{id_}"}
+
+
+async def test_pipeline_of_the_head_commit_is_shown(env):
+    env["pipelines"][:] = [_pipeline(12, env["head2"], "failed"), _pipeline(11, env["head1"], "success")]
+    states = {s["iid"]: s for s in await env["svc"].refresh_repo(env["repo_id"])}
+    assert states[7]["pipeline"] == {"status": "failed", "url": "https://gl/x/-/pipelines/12"}
+    assert states[8]["pipeline"] is None  # a draft without pipelines
+    assert "pipeline" not in states[5]  # merged rows: nothing to fix there
+
+
+async def test_pipeline_of_an_older_commit_is_not_shown(env):
+    """Just after a push the new pipeline may not exist yet: the last one ran on the old head and says nothing now."""
+    env["pipelines"][:] = [_pipeline(11, env["head1"], "failed")]
+    states = {s["iid"]: s for s in await env["svc"].refresh_repo(env["repo_id"])}
+    assert states[7]["pipeline"] is None
+
+
+async def test_merged_results_pipeline_counts_as_the_head(env):
+    """Merged results pipelines run on a merge commit, not on the head: the newest one stands for the head."""
+    env["pipelines"][:] = [_pipeline(13, "f" * 40, "running", ref="refs/merge-requests/7/merge"),
+                           _pipeline(12, env["head2"], "failed")]
+    states = {s["iid"]: s for s in await env["svc"].refresh_repo(env["repo_id"])}
+    assert states[7]["pipeline"]["status"] == "running"
+
+
+async def test_quick_refresh_rereads_the_pipeline(env):
+    """A finished pipeline doesn't move the MR's updated_at: the quick refresh reads it anyway."""
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    env["pipelines"][:] = [_pipeline(12, env["head2"], "running")]
+    await svc.refresh_repo(rid)
+    env["pipelines"][0]["status"] = "failed"
+    await svc.refresh_repo(rid, quick=True)
+    assert store.mr(rid, 7)["pipeline"]["status"] == "failed"
+
+
+async def test_pipeline_errors_do_not_drop_the_row(env, monkeypatch):
+    async def broken(self, iid):
+        raise RuntimeError("403")
+
+    monkeypatch.setattr(service_mod.GitLab, "pipelines", broken)
+    states = {s["iid"]: s for s in await env["svc"].refresh_repo(env["repo_id"])}
+    assert states[7]["mode"] == "follow-up" and states[7]["pipeline"] is None
+
+
+async def test_rereading_one_mr_keeps_its_pipeline(env):
+    """Approve (and Publish, and a review start) re-read one MR without its pipelines: the known one stays,
+    as long as the head is the same."""
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    env["pipelines"][:] = [_pipeline(12, env["head2"], "failed")]
+    await svc.refresh_repo(rid)
+    await svc.approve(rid, 7)
+    assert store.mr(rid, 7)["mode"] == "no-changes" and store.mr(rid, 7)["pipeline"]["status"] == "failed"
+    env["mr"]["sha"] = env["head1"]  # another head: the old pipeline says nothing about it
+    async with svc.provider(svc.repo(rid)) as gl:
+        await svc._refresh_mr(svc.repo(rid), gl, 7)
+    assert store.mr(rid, 7).get("pipeline") is None
+
+
+async def test_a_branch_named_like_a_merge_ref_is_not_the_head(env):
+    """Only GitLab's own merge ref of this MR stands for the head: an author's branch 'x/merge' does not."""
+    env["pipelines"][:] = [_pipeline(14, env["head1"], "success", ref="feature/merge"),
+                           _pipeline(13, "f" * 40, "success", ref="refs/merge-requests/8/merge")]
+    states = {s["iid"]: s for s in await env["svc"].refresh_repo(env["repo_id"])}
+    assert states[7]["pipeline"] is None

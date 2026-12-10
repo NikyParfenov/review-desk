@@ -140,8 +140,8 @@ function repoCard({ repo, mrs, has_token, refreshing, refreshed_at, refresh_erro
     </div>
     <div class="repo-body">
     ${shown.length ? `<div class="scroll"><table class="mrs">
-      <colgroup><col><col class="c-author"><col class="c-date"><col class="c-date"><col class="c-status"><col class="c-appr"><col class="c-verdict"><col class="c-comments"><col class="c-actions"></colgroup>
-      <tr><th>Merge request</th><th>Author</th><th>Created</th><th>Merged</th><th>Status</th><th>Approved</th><th>AI Verdict</th><th>AI Comments</th><th></th></tr>
+      <colgroup><col><col class="c-author"><col class="c-date"><col class="c-date"><col class="c-status"><col class="c-flags"><col class="c-appr"><col class="c-verdict"><col class="c-comments"><col class="c-actions"></colgroup>
+      <tr><th>Merge request</th><th>Author</th><th>Created</th><th>Merged</th><th>Status</th><th class="flags" title="Merge conflicts or a needed rebase, and the pipeline of the current commit">Checks</th><th>Approved</th><th>AI Verdict</th><th>AI Comments</th><th></th></tr>
       ${sortMrs(shown).map((m) => row(repo, m)).join("")}
     </table></div>` : '<p class="muted" style="padding:0 14px">No MRs where you are a reviewer (or the list has not been refreshed yet).</p>'}
     </div>
@@ -210,14 +210,36 @@ const MERGE_STATUS = { conflict: "Merge conflicts", need_rebase: "Needs a rebase
   not_approved: "Not approved yet", draft_status: "Draft", blocked_status: "Blocked by another MR", checking: "GitLab is checking" };
 // GitLab hasn't re-checked the MR yet: the server keeps the last known conflict answer meanwhile
 const RECHECKING = ["unchecked", "checking", "cannot_be_merged_recheck", "cannot_be_merged_rechecking"];
-// merge problems shown as an icon in front of the status text
-function mergeMark(m) {
+// not finished yet: running (a circle two thirds filled, as of the last refresh) or waiting to start (empty circle)
+const CI_WAITING = ["created", "waiting_for_resource", "preparing", "pending", "scheduled"];
+// grey: the pipeline stopped without a result (manual: waits for someone to start a job)
+const CI_STOPPED = ["canceled", "canceling", "skipped", "manual"];
+// CI icons as GitLab draws them: a circle with a mark inside (all one size, stroke in the current color)
+const CI_MARK = {
+  ok: '<path d="M5 8.3l2 2L11 6" fill="none"/>',
+  failed: '<path d="M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6" fill="none"/>',
+  running: '<path d="M8 8V3.5A4.5 4.5 0 1 1 4.1 10.25Z" stroke="none" fill="currentColor"/>',  // two thirds filled
+  waiting: "",
+  stopped: '<path d="M5 11L11 5" fill="none"/>',
+};
+const ciIcon = (kind) => `<svg class="ci-icon" viewBox="0 0 16 16" aria-hidden="true" stroke="currentColor" stroke-width="1.6"
+  stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="7" fill="none"/>${CI_MARK[kind]}</svg>`;
+// merge then CI, side by side; no CI symbol: no pipeline for the current commit
+function flagsCell(m) {
   if (m.mode === "merged") return "";
   const tip = MERGE_STATUS[m.merge_status] || m.merge_status;
   const rechecking = RECHECKING.includes(m.merge_check) || RECHECKING.includes(m.merge_status);
-  if (m.has_conflicts) return `<span class="mark-conflict" title="${rechecking ? "Merge conflicts, as last seen: GitLab is re-checking" : "Merge conflicts"}">⚠</span>`;
-  if (m.merge_status === "need_rebase") return `<span class="mark-rebase" title="${esc(tip)}">↻</span>`;
-  return "";
+  const merge = m.has_conflicts
+    ? `<span class="mark-conflict" title="${rechecking ? "Merge conflicts, as last seen: GitLab is re-checking" : "Merge conflicts"}">⚠</span>`
+    : m.merge_status === "need_rebase" ? `<span class="mark-rebase" title="${esc(tip)}">↻</span>` : "";
+  const p = m.pipeline;
+  const ciLink = (cls, sym, title) => p.url ? `<a class="${cls}" href="${esc(p.url)}" target="_blank" title="${title}">${sym}</a>`
+    : `<span class="${cls}" title="${title}">${sym}</span>`;
+  const said = p && `Pipeline: ${esc(String(p.status).replaceAll("_", " "))}`;
+  const kind = !p ? "" : p.status === "success" ? "ok" : p.status === "failed" ? "failed" : p.status === "running" ? "running"
+    : CI_WAITING.includes(p.status) ? "waiting" : CI_STOPPED.includes(p.status) ? "stopped" : "";
+  const ci = kind ? ciLink(`mark-ci mark-ci-${kind}`, ciIcon(kind), said) : "";
+  return [merge, ci].filter(Boolean).join(" ");
 }
 
 function row(repo, m) {
@@ -230,7 +252,8 @@ function row(repo, m) {
     <td>${esc(m.author)}</td>
     <td>${day(m.created_at)}</td>
     <td>${merged ? day(m.merged_at) : ""}</td>
-    <td><span class="badge b-${m.mode}"${err}>${mergeMark(m)}${MODE[m.mode] || m.mode}</span></td>
+    <td><span class="badge b-${m.mode}"${err}>${MODE[m.mode] || m.mode}</span></td>
+    <td class="flags">${flagsCell(m)}</td>
     <td>${approvedCell(repo, m)}</td>
     <td>${reviewCell(m)}</td>
     <td class="comments">${commentsCell(m)}</td>

@@ -32,6 +32,10 @@ flowchart LR
    re-reads `/approvals` (approvals don't move `updated_at`); merged rows already stored are kept. A failure shows
    "auto-refresh failed" on the repo and waits a full interval. The Refresh buttons always read everything.
    Auto-refresh never starts reviews.
+   Every refresh, quick ones too, reads each open MR's `/pipelines` (a finished pipeline doesn't move `updated_at`):
+   `Service._pipeline` keeps the newest pipeline of the current head SHA (or the newest one if it is a merged results
+   pipeline, `ref` exactly `refs/merge-requests/<iid>/merge`), else none. Re-reading one MR (review start, Publish, Approve) keeps the
+   stored pipeline while the head is the same (`keep_pipeline`).
 2. Review click → `reviews` row `queued` → asyncio task waits for a slot (`Service.slot`,
    limit `concurrency`, changeable at runtime from the header).
 3. Recompute state, `no-changes` ends here without an agent. Otherwise: detached worktree at head in

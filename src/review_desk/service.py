@@ -51,6 +51,14 @@ def settle_conflicts(state: dict, old: dict | None) -> dict:
     return state
 
 
+def keep_pipeline(state: dict, old: dict | None) -> dict:
+    """Reading one MR doesn't read its pipelines: keep the known one while it is about the same head."""
+    if "pipeline" not in state:
+        same = old and old.get("head_sha") == state.get("head_sha")
+        state["pipeline"] = old.get("pipeline") if same else None
+    return state
+
+
 def computed_verdict(findings: list[dict]) -> str:
     live = {f["severity"] for f in findings if not f.get("dropped")}
     return "request_changes" if live & {"critical", "important"} else "approve"
@@ -183,6 +191,12 @@ class Service:
                     return None
 
                 async def one(m):
+                    state = await _one(m)
+                    async with lim:
+                        state["pipeline"] = await self._pipeline(gl, m["iid"], m.get("sha"))
+                    return state
+
+                async def _one(m):
                     if m.get("draft"):  # not analysed, but approvals are shown: a draft can be approved too
                         async with lim:
                             approved_by = await self._approved_by(gl, m["iid"])
@@ -248,6 +262,22 @@ class Service:
         except Exception:  # approval info is nice-to-have; don't drop the row
             return []
 
+    @staticmethod
+    async def _pipeline(gl: GitLab, iid: int, head_sha: str | None) -> dict | None:
+        """CI of the MR's current head: {status, url}, or None (no pipeline for this commit yet, no CI, no access).
+        Read on every refresh, quick ones too: a finished pipeline doesn't move the MR's updated_at.
+        A merged results pipeline runs on a merge commit, not the head: when the newest pipeline is on GitLab's own merge
+        ref of this MR (exactly refs/merge-requests/<iid>/merge, not a branch an author named '.../merge'), it stands
+        for the head."""
+        try:
+            listed = await gl.pipelines(iid)
+        except Exception:  # nice-to-have, like approvals
+            return None
+        for i, p in enumerate(listed or []):
+            if p.get("sha") == head_sha or (i == 0 and p.get("ref") == f"refs/merge-requests/{iid}/merge"):
+                return {"status": p.get("status"), "url": p.get("web_url")}
+        return None
+
     async def _merged(self, gl: GitLab, me: str, known: dict | None = None) -> list[dict]:
         """MRs I review merged in the last MERGED_WINDOW days (the UI shows the chosen `merged_days` of them):
         lightweight read-only rows, one approvals call each; no git fetch, versions or discussions.
@@ -312,7 +342,8 @@ class Service:
                     git = self.git(repo, gl)
                     state = await mr_state(gl, git, iid, me, with_context=True)
                 idiff = state.pop("_interdiff")
-                self.store.put_mr(repo["id"], settle_conflicts(state, self.store.mr(repo["id"], iid)))
+                old = self.store.mr(repo["id"], iid)
+                self.store.put_mr(repo["id"], keep_pipeline(settle_conflicts(state, old), old))
                 self.store.set_review(review_id, head_sha=state["head_sha"], mode=state["mode"])
 
                 if state["mode"] == "no-changes":
@@ -471,7 +502,7 @@ class Service:
             return
         if state.get("draft"):
             state["mode"] = "draft"  # as refresh_repo lists drafts: reviewed by hand only
-        self.store.put_mr(repo["id"], settle_conflicts(state, old))
+        self.store.put_mr(repo["id"], keep_pipeline(settle_conflicts(state, old), old))
 
     def patch_finding(self, finding_id: int, data: dict) -> dict | None:
         """Edit a finding, then keep the review's verdict in step with what will be posted: selected or already posted

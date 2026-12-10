@@ -18,6 +18,8 @@ Initial public release.
 - Publishing also resolves your open threads from the last review (one checkbox, on by default); merged MRs
   have nothing to publish
 - Your approval counts as your last look: an MR approved without comments shows No changes, not New
+- A narrow Checks column next to Status: merge conflicts or a needed rebase, then the pipeline of the current commit
+  (passed, failed, running or stopped) (re-read on every refresh, quick ones too)
 - GitLab quick actions in posted text are escaped
 - Auto-refresh while the dashboard tab is visible (off / 5 / 15 / 30 min, default 15): only changed MRs are re-read
   in full; each repo shows when it was last read

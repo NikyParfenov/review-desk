@@ -87,7 +87,13 @@ dialog::backdrop { background: rgba(0,0,0,.35); }
 dialog label { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
 dialog label input, dialog label select, dialog label textarea { color: var(--text); }
 #publishDialog { width: min(820px, 96vw); }
-#publishDialog #generalBody { height: max(280px, min(600px, calc(100vh - 340px))); } /* twice the old 14 rows, if the window fits */
+/* the dialog fits the window: the comment box grows to 600px (twice the old 14 rows) when there is room, and the line
+   comments list scrolls before the Publish row could leave the screen */
+#publishDialog[open] { display: flex; flex-direction: column; max-height: calc(100vh - 40px); box-sizing: border-box; }
+#publishDialog > * { flex: none; }
+#publishDialog #inlineList { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+#publishDialog #inlineList:not(:empty) { min-height: 90px; }
+#publishDialog #generalBody { flex: 1 1 600px; height: auto; min-height: 200px; max-height: 600px; resize: none; }
 #inlineList .il { border-bottom: 1px solid var(--line); padding: 6px 0; }
 #inlineList .il pre { white-space: pre-wrap; margin: 4px 0 0; font: 12px ui-monospace, Menlo, monospace; }
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg);
@@ -124,7 +130,7 @@ h2.project .muted { font-size: 12px; font-weight: 400; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* same column grid in every repo card */
-table.mrs { table-layout: fixed; min-width: 1360px; }
+table.mrs { table-layout: fixed; min-width: 1400px; }
 td.actions .act { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 td.actions select, td.actions button { flex: none; }
 td.actions select.skill { flex: 0 1 150px; min-width: 0; text-overflow: ellipsis; }
@@ -134,7 +140,7 @@ table.mrs td.mr .mr-title:hover { scrollbar-width: thin; }
 table.mrs td.mr .mr-title::-webkit-scrollbar { height: 0; }
 table.mrs td.mr .mr-title:hover::-webkit-scrollbar { height: 4px; }
 table.mrs td.mr .mr-title::-webkit-scrollbar-thumb { background: var(--line); border-radius: 2px; }
-col.c-author { width: 120px; } col.c-date { width: 100px; } col.c-status { width: 125px; }
+col.c-author { width: 120px; } col.c-date { width: 100px; } col.c-status { width: 110px; } col.c-flags { width: 56px; }
 col.c-appr { width: 135px; } col.c-verdict { width: 125px; } col.c-comments { width: 200px; } col.c-actions { width: 300px; }
 /* the Open button always stays visible; if the column is too narrow, the counts give way */
 td.comments .cmts { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
@@ -170,8 +176,16 @@ details.desc .summary { max-height: 320px; overflow: auto; }
 .md hr { border: 0; border-top: 1px solid var(--line); }
 .diffstat { margin: 2px 0 10px; font-size: 12px; } .diffstat .add { color: var(--green); } .diffstat .del { color: var(--red); }
 
-.mark-conflict { color: var(--red); font-weight: 700; margin-right: 4px; }
-.mark-rebase { color: var(--orange); font-weight: 700; margin-right: 4px; }
+.mark-conflict { color: var(--red); font-weight: 700; }
+.mark-rebase { color: var(--orange); font-weight: 700; }
+.mark-ci { text-decoration: none; }
+.mark-ci .ci-icon { width: 14px; height: 14px; vertical-align: -2px; }
+.mark-ci-ok { color: var(--green); }
+.mark-ci-failed { color: var(--red); }
+.mark-ci-running { color: var(--accent); }
+.mark-ci-waiting, .mark-ci-stopped { color: var(--muted); }
+table.mrs th.flags, table.mrs td.flags { padding-left: 2px; padding-right: 2px; text-align: center; white-space: nowrap; }
+td.flags span { cursor: default; }
 
 #themeToggle { width: 34px; padding: 5px 0; text-align: center; }
 
