@@ -118,7 +118,7 @@ function commentsCell(m) {
   const n = (c.critical ?? 0) + (c.important ?? 0) + (c.minor ?? 0);
   const posted = r.posted || (r.verdict_url ? 1 : 0); // findings, or just the verdict of a review without any
   const counts = `<span class="counts"><span class="sev-c">🔴 ${c.critical ?? 0}</span><span class="sev-i">🟠 ${c.important ?? 0}</span><span class="sev-m">🟡 ${c.minor ?? 0}</span></span> `; // zeros too: the column always reads the same
-  return `<div class="cmts">${counts}${mark}<button class="small ${posted ? "posted" : ""}" data-open="${r.id}" title="${posted ? (r.posted ? `Posted to GitLab: ${r.posted} of ${n} comment${n === 1 ? "" : "s"}` : "Verdict posted to GitLab") : `Open the review: ${n} comment${n === 1 ? "" : "s"}, nothing posted yet`}">${posted ? "Posted" : "Open"}</button></div>`;
+  return `<div class="cmts">${counts}<button class="small ${posted ? "posted" : ""}" data-open="${r.id}" title="${posted ? (r.posted ? `Posted to GitLab: ${r.posted} of ${n} comment${n === 1 ? "" : "s"}` : "Verdict posted to GitLab") : `Open the review: ${n} comment${n === 1 ? "" : "s"}, nothing posted yet`}">${posted ? "Posted" : "Open"}</button>${mark}</div>`; // the mark after the button: buttons stay in one line
 }
 
 // one floating box for row hovers: a box inside the scrolling table would be cut off at the bottom rows

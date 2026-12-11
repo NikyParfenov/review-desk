@@ -144,7 +144,7 @@ col.c-author { width: 110px; } col.c-date { width: 100px; } col.c-status { width
 col.c-appr { width: 135px; } col.c-verdict { width: 120px; } col.c-comments { width: 260px; } col.c-actions { width: 270px; }
 /* the Open button always stays visible; if the column is too narrow, the counts give way */
 td.comments .cmts { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-td.comments .cmts .counts { min-width: 0; overflow: hidden; margin-right: 0; }
+td.comments .cmts .counts { min-width: 0; overflow: hidden; margin-right: 0; font-variant-numeric: tabular-nums; }
 td.comments .cmts button { flex: none; }
 
 /* repo head is always one line: long names are cut, badges and buttons keep their place */
