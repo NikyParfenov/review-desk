@@ -120,8 +120,11 @@ def env(tmp_path, monkeypatch):
                 return httpx.Response(201, json={})
         if req.method == "PUT" and "/discussions/" in p:
             posted.append((p, dict(req.url.params) | json.loads(req.content or b"{}")))
-            if p.rsplit("/", 1)[1] in {d["id"] for d in discussions}:
-                return httpx.Response(200, json={"id": p.rsplit("/", 1)[1], "notes": []})
+            for d in discussions:
+                if d["id"] == p.rsplit("/", 1)[1]:  # resolved in GitLab: the next read shows it
+                    for n in d["notes"]:
+                        n["resolved"] = True
+                    return httpx.Response(200, json={"id": d["id"], "notes": []})
         return httpx.Response(404, json={"message": p})
 
     store = Store(config.DB_PATH)
@@ -1326,7 +1329,7 @@ async def follow_up_review(env, threads):
 
 
 async def test_earlier_threads_offered_for_resolving(env):
-    """Only my own, still open threads; ticked when the review found them fixed, offered unticked when answered."""
+    """Only my own, still open threads; ticked when the review found them fixed or answered, else offered unticked."""
     svc, discussions = env["svc"], env["discussions"]
     discussions.append({"id": "d2", "notes": [{"id": 2, "system": False, "author": {"username": "alice"},
                         "created_at": "2026-12-02T00:00:00Z", "body": "hm", "resolvable": True, "resolved": False}]})
@@ -1338,7 +1341,7 @@ async def test_earlier_threads_offered_for_resolving(env):
     offered = svc.preview(rid, "single")["resolve"]
     assert offered == [{"id": "d1", "status": "fixed", "where": "app.py:2", "comment": "Done in v2.", "checked": True}]
     rid2 = await follow_up_review(env, [{"thread_id": "d1", "status": "answered", "comment": "Explained."}])
-    assert svc.preview(rid2, "single")["resolve"][0]["checked"] is False
+    assert svc.preview(rid2, "single")["resolve"][0]["checked"] is True
     rid3 = await follow_up_review(env, [{"thread_id": "d1", "status": "not_addressed", "comment": "No."}])
     assert [(t["id"], t["checked"]) for t in svc.preview(rid3, "single")["resolve"]] == [("d1", False)]  # user decides
 
@@ -1505,7 +1508,7 @@ async def test_overview_lists_my_open_threads_for_the_row(env):
         "previous_threads": [{"thread_id": "d1", "status": "disputed", "comment": "not convincing"}]}))
     row = next(m for r in svc.overview() if r["repo"]["id"] == rid for m in r["mrs"] if m["iid"] == 7)
     assert row["open_threads"] == [{"where": "app.py:2", "first": "why 2?", "last": "alice: it is on purpose",
-                                    "status": "disputed"}]
+                                    "status": "disputed", "comment": "not convincing"}]
     assert "threads" not in row  # the full threads stay on the server
 
 
@@ -1581,3 +1584,54 @@ async def test_line_comment_on_an_unchanged_line_names_both_sides(env):
     added = next(v for k, v in pos.items() if "added" in k)
     assert (ctx["old_line"], ctx["new_line"]) == (1, 1)
     assert added["new_line"] == 2 and "old_line" not in added
+
+
+
+def _my_thread(discussions, tid, resolved=False):
+    discussions.append({"id": tid, "notes": [{"id": 50 + len(discussions), "system": False, "author": {"username": ME},
+                        "created_at": "2026-12-02T00:00:00Z", "body": f"note {tid}", "resolvable": True,
+                        "resolved": resolved}]})
+
+
+async def test_resolve_choice_per_thread_is_kept_and_publish_resolves_only_ticked(env):
+    """Each earlier thread has its own Resolve tick in the panel: fixed/answered start ticked, the user may change any.
+    Publish resolves the ticked ones only: never a thread the author has not fixed unless the user ticked it."""
+    svc, store, posted, discussions = env["svc"], env["store"], env["posted"], env["discussions"]
+    _my_thread(discussions, "d5")
+    _my_thread(discussions, "d6")
+    rid = await follow_up_review(env, [{"thread_id": "d1", "status": "fixed", "comment": "Done."},
+                                       {"thread_id": "d5", "status": "not_addressed", "comment": "No."},
+                                       {"thread_id": "d6", "status": "answered", "comment": "Explained."}])
+    ticks = lambda: {t["id"]: t["checked"] for t in svc.review_detail(rid)["resolve"]}
+    assert ticks() == {"d1": True, "d5": False, "d6": True}
+    svc.set_resolve(rid, "d6", False)
+    svc.set_resolve(rid, "d5", True)
+    assert ticks() == {"d1": True, "d5": True, "d6": False}
+    assert {t["id"]: t["checked"] for t in svc.preview(rid, "single")["resolve"]} == ticks()
+    with pytest.raises(service_mod.ServiceError):
+        svc.set_resolve(rid, "someone-elses", True)
+    posted.clear()
+    report = await svc.publish(rid, "single")
+    assert sorted(report["resolved"]) == ["d1", "d5"]
+    assert not any(p.endswith("/discussions/d6") for p, _ in posted)
+
+
+async def test_publish_with_nothing_ticked_resolves_nothing(env):
+    svc, posted = env["svc"], env["posted"]
+    rid = await follow_up_review(env, [{"thread_id": "d1", "status": "fixed", "comment": "Done."}])
+    svc.set_resolve(rid, "d1", False)
+    posted.clear()
+    report = await svc.publish(rid, "single")
+    assert report["resolved"] == [] and not any(p.endswith("/discussions/d1") for p, _ in posted)
+
+
+async def test_row_lists_threads_fixed_but_not_resolved(env):
+    """Fixed or answered by the review, still open in GitLab: they wait for me, shown apart from the open ones."""
+    svc, rid_repo, discussions = env["svc"], env["repo_id"], env["discussions"]
+    _my_thread(discussions, "d5")
+    await follow_up_review(env, [{"thread_id": "d1", "status": "fixed", "comment": "Done in v2."},
+                                 {"thread_id": "d5", "status": "not_addressed", "comment": "No."}])
+    row = _row(svc, rid_repo, 7)
+    assert [t["status"] for t in row["fixed_threads"]] == ["fixed"]
+    assert row["fixed_threads"][0]["comment"] == "Done in v2."
+    assert [t["status"] for t in row["open_threads"]] == ["not_addressed"]

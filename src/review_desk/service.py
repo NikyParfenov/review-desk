@@ -68,18 +68,27 @@ def open_threads(mr: dict, review: dict | None) -> list[dict]:
     """My open threads, short, for the row's hover: what still waits for the author (a Waiting verdict with no new
     comments). The review's assessment is added when it rated the thread; one it rated fixed or answered waits for me
     to resolve it, not for the author, and is left out."""
-    rated = {t.get("thread_id"): t.get("status") for t in ((review or {}).get("result") or {}).get("previous_threads") or []}
+    return _my_open(mr, review, done=False)
+
+
+def fixed_threads(mr: dict, review: dict | None) -> list[dict]:
+    """My open threads the review found fixed or answered: they wait for me to resolve them, shown apart in the row."""
+    return _my_open(mr, review, done=True)
+
+
+def _my_open(mr: dict, review: dict | None, done: bool) -> list[dict]:
+    prev = {t.get("thread_id"): t for t in ((review or {}).get("result") or {}).get("previous_threads") or []}
     by_id = {t["id"]: t for t in mr.get("threads") or []}
     out = []
     for tid in mr.get("my_open_threads") or []:
-        t = by_id.get(tid)
-        if not t or not t.get("notes") or rated.get(tid) in ("fixed", "answered"):
+        t, rated = by_id.get(tid), prev.get(tid) or {}
+        if not t or not t.get("notes") or (rated.get("status") in DONE_THREAD) != done:
             continue
         first, last = t["notes"][0], t["notes"][-1]
         out.append({"where": f"{t['file']}:{t['line']}" if t.get("file") else "",
                     "first": _cut(first["body"]),
                     "last": f"{last['author']}: {_cut(last['body'])}" if len(t["notes"]) > 1 else "",
-                    "status": rated.get(tid)})
+                    "status": rated.get("status"), "comment": _cut(rated.get("comment") or "")})
     return out
 
 
@@ -105,10 +114,12 @@ def inline_body(f: dict) -> str:
 
 VERDICT_LINE = {"approve": "✅ **Verdict: Approve**", "request_changes": "❌ **Verdict: Request changes**"}
 
-# earlier threads of mine a follow-up review may offer to resolve on publish: status -> ticked by default
-# every earlier thread of mine still open is offered on publish; only "fixed" is ticked. A One-message review is one
-# thread holding many points, so the agent may call it not_addressed while most of it is fixed: the user decides.
-RESOLVE_DEFAULT = {"fixed": True, "answered": False, "not_addressed": False, "disputed": False}
+# earlier threads of mine a follow-up review offers to resolve on publish: status -> ticked by default. Every one of
+# mine still open is offered; fixed and answered (they wait for me, not the author) start ticked. Each has its own tick
+# in the review panel: a One-message review is one thread holding many points, so the agent may call it not_addressed
+# while most of it is fixed, and the user decides.
+RESOLVE_DEFAULT = {"fixed": True, "answered": True, "not_addressed": False, "disputed": False}
+DONE_THREAD = ("fixed", "answered")  # waits for me to resolve it, not for the author
 
 POST_MODES = ("inline", "single")  # line comments (+ one note for findings without a line) | everything in one note
 
@@ -454,12 +465,21 @@ class Service:
                 reason = "already resolved"
             else:
                 out.append({"id": t["id"], "status": p["status"], "where": where, "comment": p.get("comment") or "",
-                            "checked": RESOLVE_DEFAULT[p["status"]]})
+                            "checked": (review.get("resolve_choice") or {}).get(t["id"], RESOLVE_DEFAULT[p["status"]])})
                 continue
             if skipped is not None:
                 skipped.append({"id": p.get("thread_id"), "where": where, "comment": p.get("comment") or "",
                                 "reason": reason})
         return out
+
+    def set_resolve(self, review_id: int, thread_id: str, checked: bool):
+        """The Resolve tick of one earlier thread in the review panel; publish resolves the ticked ones."""
+        review = self.store.review(review_id)
+        if not review:
+            raise ServiceError("review not found")
+        if thread_id not in {t["id"] for t in self._resolvable(review)}:
+            raise ServiceError("this thread can't be resolved from here (not mine, already resolved or not open)")
+        self.store.set_review(review_id, resolve_choice=json.dumps({**review["resolve_choice"], thread_id: bool(checked)}))
 
     def preview(self, review_id: int, mode: str) -> dict:
         inline, general = self._split(review_id, mode)
@@ -493,7 +513,10 @@ class Service:
         if (self.store.mr(repo["id"], review["iid"]) or {}).get("mode") == "merged":
             raise ServiceError(f"!{review['iid']} is merged: nothing to publish")
         inline, general = self._split(review_id, mode)
-        offered = {t["id"] for t in self._resolvable(review)}
+        offered = self._resolvable(review)
+        # resolve=None: the ticks of the review panel; a list (API callers) is still limited to what is offered
+        resolve = [t["id"] for t in offered if t["checked"]] if resolve is None else \
+            [t for t in resolve if t in {o["id"] for o in offered}]
         report = {"inline": [], "general": None, "resolved": [], "resolve_errors": []}
         async with self.provider(repo) as gl:
             if inline:
@@ -520,7 +543,7 @@ class Service:
                 if header and header.split("\n\n", 1)[0] in body:  # not if the user cut it from the text
                     self.store.set_review(review_id, verdict_url=url)
                 report["general"] = url
-            for tid in [t for t in (resolve or []) if t in offered]:  # only what the review offered
+            for tid in resolve:
                 try:
                     await gl.resolve_thread(review["iid"], tid)
                     report["resolved"].append(tid)
@@ -628,7 +651,7 @@ class Service:
                 desc = (m.get("description") or "").strip()
                 mrs.append({**{k: v for k, v in m.items() if k not in ("threads", "description")},
                             "description_preview": desc[:600] + ("…" if len(desc) > 600 else ""), "review": r,
-                            "open_threads": waiting})
+                            "open_threads": waiting, "fixed_threads": fixed_threads(m, r)})
             jira = bool(repo.get("jira_url") and repo.get("jira_email"))
             out.append({"repo": repo, "has_token": keychain.has_token(repo["id"]),
                         "has_jira_token": jira and keychain.has_jira_token(jira_base(repo["jira_url"]),
@@ -646,7 +669,7 @@ class Service:
         threads = {t["id"]: t for t in mr.get("threads", [])}
         return {"review": r, "mr": {k: mr.get(k) for k in ("iid", "title", "url", "author", "mode", "approved_by_me",
                                                            "head_sha", "description", "diff_stats")},
-                "threads": threads, "findings": self.store.findings(review_id),
+                "threads": threads, "findings": self.store.findings(review_id), "resolve": self._resolvable(r),
                 "elapsed": round((r["finished_at"] or time.time()) - r["created_at"])}
 
 

@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS reviews (
   run_dir TEXT,
   created_at REAL NOT NULL,
   finished_at REAL,
-  verdict_url TEXT NOT NULL DEFAULT ''   -- the GitLab note that carried the verdict + summary ('' = not posted)
+  verdict_url TEXT NOT NULL DEFAULT '',  -- the GitLab note that carried the verdict + summary ('' = not posted)
+  resolve_choice TEXT NOT NULL DEFAULT '' -- JSON {thread_id: bool}: the user's Resolve ticks ('' = the defaults)
 );
 CREATE TABLE IF NOT EXISTS findings (
   id INTEGER PRIMARY KEY,
@@ -79,7 +80,7 @@ class Store:
             self.db.executescript(SCHEMA)
             for table, col in (("repos", "skill"), ("repos", "codex_skill"), ("repos", "jira_url"),  # older DBs
                                ("repos", "jira_email"), ("repos", "jira_keys"), ("reviews", "skill"),
-                               ("reviews", "verdict_url")):
+                               ("reviews", "verdict_url"), ("reviews", "resolve_choice")):
                 if col not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
             # a server restart kills running agent processes
@@ -176,6 +177,7 @@ class Store:
     def _review_dict(self, r) -> dict:
         d = dict(r)
         d["result"] = json.loads(d["result"]) if d["result"] else None
+        d["resolve_choice"] = json.loads(d.get("resolve_choice") or "{}")
         if (d["result"] or {}).get("verdict") == "approve_with_comments":  # before the verdict became binary
             d["result"]["verdict"] = "request_changes"
         return d

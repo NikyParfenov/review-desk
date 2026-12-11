@@ -61,11 +61,15 @@ class FindingPatch(BaseModel):
     post_mode: str | None = None
 
 
+class ResolveTick(BaseModel):
+    checked: bool
+
+
 class PublishIn(BaseModel):
     mode: str = "inline"  # "inline": line comments; "single": all findings in one comment
     general_body: str | None = None
     as_thread: bool | None = None  # general comment as a resolvable thread; None = thread if important/critical
-    resolve: list[str] | None = None  # earlier threads to resolve (only those the preview offered are)
+    resolve: list[str] | None = None  # None = the panel's Resolve ticks; a list is limited to the offered threads
 
 
 def create_app(service: Service | None = None) -> FastAPI:
@@ -234,6 +238,11 @@ def create_app(service: Service | None = None) -> FastAPI:
             raise
         except Exception as e:  # GitLab unreachable etc.: the panel still opens
             raise HTTPException(502, str(e))
+
+    @app.put("/api/reviews/{review_id}/resolve/{thread_id}")
+    def set_resolve(review_id: int, thread_id: str, body: ResolveTick, req: Request):
+        svc(req).set_resolve(review_id, thread_id, body.checked)
+        return {"ok": True}
 
     @app.get("/api/reviews/{review_id}/preview")
     def preview(review_id: int, req: Request, mode: str = "inline"):

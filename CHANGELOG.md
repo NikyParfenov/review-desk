@@ -15,12 +15,13 @@ Initial public release.
 - Binary verdict (approve / request changes) that follows your edits; the general comment opens with it and its
   summary, once per review, and can go out alone when there are no findings
 - General comment as a resolvable thread when it carries an important or critical finding, with a switch
-- Publishing also resolves your open threads from the last review (one checkbox, on by default); merged MRs
-  have nothing to publish
+- Publishing also resolves your open threads from earlier rounds: each has its own Resolve tick in the review panel
+  (fixed and answered start ticked); merged MRs have nothing to publish
 - Your approval counts as your last look: an MR approved without comments shows No changes, not New
 - A narrow Checks column next to Status: merge conflicts or a needed rebase, then the pipeline of the current commit
   (passed, failed, running or stopped) (re-read on every refresh, quick ones too)
-- "↩ N open" next to the comment counts: your open threads still waiting for the author, listed on hover
+- "↩ N · ✓ N" next to the comment counts: your open threads still waiting for the author, and those the review found
+  fixed that wait for you to resolve them, listed on hover
 - A Waiting verdict turns into Approve, Changes or No changes once you resolve the threads it waited on, or the MR is merged
 - One Date column (created, or merged for merged MRs) and narrower columns: more room for MR titles
 - Line comments on unchanged lines post: GitLab needs both old and new line numbers there (it answered 400 "line_code can't be blank")

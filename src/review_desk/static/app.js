@@ -94,13 +94,19 @@ function reviewCell(m) {
 
 // findings by severity and the button that opens the review panel
 // my open threads, still waiting for the author: why a Waiting verdict can come with zero new comments
+// my open threads, one compact mark: "↩ N" wait for the author, "✓ N" the review found fixed and wait for me to resolve
 function openThreadsMark(m) {
-  const t = m.mode === "merged" ? [] : m.open_threads || [];
-  if (!t.length) return "";
-  const items = t.map((x) => `<div class="ot-item"><code>${esc(x.where || "general thread")}</code>` +
+  const open = m.mode === "merged" ? [] : m.open_threads || [];
+  const fixed = m.mode === "merged" ? [] : m.fixed_threads || [];
+  if (!open.length && !fixed.length) return "";
+  const list = (t) => t.map((x) => `<div class="ot-item"><code>${esc(x.where || "general thread")}</code>` +
     `${x.status ? ` · <span class="ot-status">${esc(THREAD[x.status] || x.status)}</span>` : ""}` +
-    `<div>${esc(x.first)}</div>${x.last ? `<div class="muted">${esc(x.last)}</div>` : ""}</div>`).join("");
-  return `<span class="open-threads" tabindex="0" data-pop="${esc(`<div class="ot-head">Your open threads, waiting for the author</div>${items}`)}">↩ ${t.length} open</span>`;
+    `<div>${esc(x.first)}</div>${x.last ? `<div class="muted">${esc(x.last)}</div>` : ""}` +
+    `${x.comment ? `<div class="muted">AI: ${esc(x.comment)}</div>` : ""}</div>`).join("");
+  const pop = (open.length ? `<div class="ot-head">↩ Waiting for the author (${open.length})</div>${list(open)}` : "")
+    + (fixed.length ? `<div class="ot-head ot-fixed">✓ Fixed or answered, not resolved yet (${fixed.length}): tick Resolve in the review, then Publish</div>${list(fixed)}` : "");
+  const parts = [open.length ? `<span class="ot-open">↩ ${open.length}</span>` : "", fixed.length ? `<span class="ot-done">✓ ${fixed.length}</span>` : ""];
+  return `<span class="open-threads" tabindex="0" data-pop="${esc(pop)}">${parts.filter(Boolean).join('<span class="muted"> · </span>')}</span>`;
 }
 
 function commentsCell(m) {
@@ -531,8 +537,12 @@ async function showReview(id, quiet = false) {
     const summary = res.summary ?? res.summary_en ?? res.summary_ru; // older reviews used *_en / *_ru
     if (summary) html += `<div class="summary">${esc(summary)}</div>`;
     if (res.open_threads?.length) html += `<h3>Open threads (waiting for author)</h3><ul class="threads">${res.open_threads.map((t) => `<li>${threadRef(threads[t], t)}</li>`).join("")}</ul>`;
+    // each of my still open threads gets its own Resolve tick (fixed / answered start ticked); Publish resolves those
+    const offer = Object.fromEntries((detail.resolve || []).map((t) => [t.id, t]));
+    const tick = (id) => offer[id] ? `<label class="check resolve-tick" title="Resolve this thread in GitLab on Publish"><input type="checkbox" data-resolve="${esc(id)}" ${offer[id].checked ? "checked" : ""}> Resolve</label>`
+      : threads[id]?.resolved ? '<span class="muted resolve-tick">resolved</span>' : "";
     if (res.previous_threads?.length) html += `<h3>My earlier comments</h3><ul class="threads">${res.previous_threads.map((p) =>
-      `<li>${threadRef(threads[p.thread_id], p.thread_id)} — <b>${esc(THREAD[p.status] || p.status)}</b> — ${esc(p.comment ?? p.comment_ru)}</li>`).join("")}</ul>`;
+      `<li>${tick(p.thread_id)}${threadRef(threads[p.thread_id], p.thread_id)} — <b>${esc(THREAD[p.status] || p.status)}</b> — ${esc(p.comment ?? p.comment_ru)}</li>`).join("")}</ul>`;
     const arch = res.architecture ?? res.architecture_ru;
     if (arch) html += `<h3>🏗 Architecture</h3><div class="summary">${esc(arch)}</div>`;
     html += ticketBlocks(res);
@@ -610,9 +620,8 @@ let postMode = localStorage.getItem("postMode") === "single" ? "single" : "inlin
 
 // the verdict + summary open the general comment until they are posted
 const hasVerdict = (r) => ["approve", "request_changes"].includes(r.result?.verdict);
-// earlier threads of mine, still open, that the review found fixed or answered: offered for resolving on publish
-let publishResolve = []; // ids of the earlier threads the open publish dialog offers
-const resolvable = () => (detail?.review.result?.previous_threads || []).filter((p) => detail.threads[p.thread_id]?.started_by_me && detail.threads[p.thread_id]?.resolved === false);
+// earlier threads of mine, still open, ticked Resolve in the panel: Publish resolves them
+const resolvable = () => (detail?.resolve || []).filter((t) => t.checked);
 
 function updateSelCount() {
   $("#postMode").querySelectorAll("[data-post]").forEach((b) => b.classList.toggle("on", b.dataset.post === postMode));
@@ -648,6 +657,16 @@ async function patchFinding(id, patch) {
 }
 
 $("#detailBody").addEventListener("change", (e) => {
+  const rt = e.target.closest("[data-resolve]");
+  if (rt) {
+    guard(async () => {
+      await api("PUT", `/api/reviews/${openReview}/resolve/${encodeURIComponent(rt.dataset.resolve)}`, { checked: rt.checked });
+      const t = (detail.resolve || []).find((x) => x.id === rt.dataset.resolve);
+      if (t) t.checked = rt.checked;
+      updateSelCount();
+    });
+    return;
+  }
   const card = e.target.closest("[data-f]");
   if (!card) return;
   const id = +card.dataset.f;
@@ -669,16 +688,15 @@ $("#previewBtn").onclick = () => guard(async () => {
     : postMode === "single" ? "" : '<p class="muted">No line comments.</p>';
   $("#generalBody").value = p.general;
   $("#asThread").checked = p.thread;
-  // one checkbox resolves every offered thread; the threads (and why others aren't offered) show on hover
-  publishResolve = p.resolve.map((t) => t.id);
+  // the threads ticked Resolve in the panel; the list (and why others can't be resolved) shows on hover
+  const ticked = p.resolve.filter((t) => t.checked);
   const thr = (t) => `${t.where ? `<code>${esc(t.where)}</code>` : "general thread"}`;
   $("#resolveWrap").classList.toggle("hidden", !p.resolve.length && !p.resolve_skipped.length);
-  $("#resolveAll").checked = p.resolve.length > 0;
-  $("#resolveAll").disabled = !p.resolve.length;
-  $("#resolveCount").textContent = `(threads: ${p.resolve.length})`;
-  $("#resolvePop").innerHTML = (p.resolve.length ? "<ul>" + p.resolve.map((t) =>
+  $("#resolveCount").textContent = ticked.length ? `Resolve: ${ticked.length} thread${ticked.length === 1 ? "" : "s"}` : "Resolve: none";
+  $("#resolvePop").innerHTML = (ticked.length ? "<ul>" + ticked.map((t) =>
     `<li>${thr(t)} <b>${esc(THREAD[t.status] || t.status)}</b> <span class="muted">${esc(t.comment)}</span></li>`).join("") + "</ul>" : "")
-    + (p.resolve_skipped.length ? `<div class="muted">Not offered:</div><ul>` + p.resolve_skipped.map((t) =>
+    + '<div class="muted">Change it with the Resolve ticks under “My earlier comments”.</div>'
+    + (p.resolve_skipped.length ? `<div class="muted">Can't be resolved from here:</div><ul>` + p.resolve_skipped.map((t) =>
       `<li class="muted">${thr(t)} — ${esc(t.reason)}</li>`).join("") + "</ul>" : "");
   $("#threadHint").textContent = p.thread ? "on: this comment has an important or critical finding"
     : "off: no important or critical finding in this comment (line comments are threads anyway)";
@@ -688,8 +706,7 @@ $("#cancelPublish").onclick = () => $("#publishDialog").close();
 $("#confirmPublish").onclick = () => guard(async () => {
   $("#confirmPublish").disabled = true;
   try {
-    const rep = await api("POST", `/api/reviews/${openReview}/publish`, { mode: postMode, general_body: $("#generalBody").value, as_thread: $("#asThread").checked,
-      resolve: $("#resolveAll").checked ? publishResolve : [] });
+    const rep = await api("POST", `/api/reviews/${openReview}/publish`, { mode: postMode, general_body: $("#generalBody").value, as_thread: $("#asThread").checked });
     const bad = rep.inline.filter((i) => i.error).length;
     $("#publishDialog").close();
     const rbad = rep.resolve_errors.length;

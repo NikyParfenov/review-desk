@@ -208,13 +208,17 @@ button.icon { font-size: 15px; line-height: 1; padding: 2px 7px; }
 dialog label.check { flex-direction: row; align-items: center; gap: 6px; margin: 8px 0 0; color: var(--text); }
 dialog label.check .hint { margin-left: 4px; }
 .resolve-wrap { position: relative; display: flex; align-items: center; gap: 4px; }
-.resolve-count { font-size: 12px; color: var(--muted); cursor: help; border-bottom: 1px dotted var(--muted); }
+.resolve-count { font-size: 13px; color: var(--text); cursor: help; border-bottom: 1px dotted var(--muted); }
 .resolve-wrap label.check { margin: 0; }
 .resolve-pop { display: none; position: absolute; bottom: calc(100% + 6px); left: 0; width: min(560px, 80vw); z-index: 5;
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px;
   box-shadow: 0 6px 24px rgba(0, 0, 0, .25); }
 .resolve-pop:empty { display: none !important; }
-.open-threads { color: var(--orange); border-bottom: 1px dotted var(--orange); cursor: help; font-size: 12px; white-space: nowrap; flex: none; }
+.open-threads { border-bottom: 1px dotted var(--muted); cursor: help; font-size: 12px; white-space: nowrap; flex: none; }
+.open-threads .ot-open { color: var(--orange); } .open-threads .ot-done { color: var(--green); }
+.hover-pop .ot-head.ot-fixed { color: var(--green); margin-top: 6px; }
+.resolve-tick { margin-right: 8px; font-size: 12px; } .resolve-tick input { margin: 0 3px 0 0; vertical-align: -2px; }
+
 .hover-pop { display: none; position: fixed; z-index: 20; width: min(420px, 90vw); background: var(--panel); color: var(--text);
   border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.45;
   box-shadow: 0 6px 20px rgba(0,0,0,.25); pointer-events: none; }
