@@ -14,7 +14,7 @@ from .agents.schema import normalize_tickets
 from .providers.jira import jira_base
 from .tickets import lookup_tickets
 from .agents.schema import SEVERITIES
-from .gitcache import GitCache
+from .gitcache import GitCache, line_position
 from .providers.gitlab import GitLab
 from .state import mr_state
 from .store import Store
@@ -467,6 +467,21 @@ class Service:
                 "general": self._general_body(review_id, general), "thread": thread_by_default(general),
                 "resolve": self._resolvable(self.store.review(review_id), skipped := []), "resolve_skipped": skipped}
 
+    @staticmethod
+    async def _line_position(git, version: dict, diffs: dict, f: dict) -> dict:
+        """GitLab's numbers for a line comment, read from the diff of the version commented on. Without the diff
+        (clone gone, say) the line goes as before: fine for an added or removed line, GitLab refuses an unchanged one."""
+        if f["file"] not in diffs:
+            try:
+                diffs[f["file"]] = await asyncio.to_thread(
+                    git.file_diff, version["base_commit_sha"], version["head_commit_sha"], f["file"])
+            except Exception:
+                diffs[f["file"]] = None
+        d = diffs[f["file"]]
+        if d is None:
+            return {"old_line" if f["side"] == "old" else "new_line": f["line"]}
+        return line_position(d, f["line"], f["side"])
+
     async def publish(self, review_id: int, mode: str, general_override: str | None = None,
                       as_thread: bool | None = None, resolve: list[str] | None = None) -> dict:
         """Line comments are always threads in GitLab. The general comment is a thread when `as_thread`, or by
@@ -485,9 +500,11 @@ class Service:
                 versions = await gl.versions(review["iid"])
                 # comment against the version that was reviewed, so line numbers match even if the author pushed since
                 version = next((v for v in versions if v["head_commit_sha"] == review["head_sha"]), versions[0])
+                git, diffs = self.git(repo, gl), {}
             for f in inline:
                 try:
-                    url = await gl.post_inline(review["iid"], inline_body(f), version, f["file"], f["line"], f["side"])
+                    url = await gl.post_inline(review["iid"], inline_body(f), version, f["file"],
+                                               await self._line_position(git, version, diffs, f))
                     self.store.update_finding(f["id"], {"posted_url": url, "post_error": None})
                     report["inline"].append({"id": f["id"], "url": url})
                 except Exception as e:

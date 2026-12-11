@@ -1561,3 +1561,23 @@ async def test_waiting_of_a_merged_mr_turns_into_a_verdict(env):
     store.set_review(review, status="done", result=json.dumps({"verdict": "waiting_for_author", "summary": ""}))
     r = _row(svc, rid, 5)["review"]
     assert r["verdict_now"] == "approve" and r["verdict_why"] == "merged"
+
+
+async def test_line_comment_on_an_unchanged_line_names_both_sides(env):
+    """GitLab answers 400 "line_code can't be blank" to a comment on an unchanged line with new_line only."""
+    svc, store, rid, posted = env["svc"], env["store"], env["repo_id"], env["posted"]
+    await svc.refresh_repo(rid)
+    review = store.add_review(rid, 7, env["head2"], "full", "claude")
+    store.set_review(review, status="done", result=json.dumps({"verdict": "approve", "summary": ""}))
+    store.add_findings(review, [
+        {"severity": "minor", "file": "app.py", "line": 1, "side": "new", "title": "t", "body": "context line"},
+        {"severity": "minor", "file": "app.py", "line": 2, "side": "new", "title": "t", "body": "added line"}])
+    for f in store.findings(review):
+        store.update_finding(f["id"], {"selected": 1, "post_mode": "inline"})
+    report = await svc.publish(review, "inline")
+    assert all("url" in i for i in report["inline"]), report
+    pos = {b["body"].split("\n")[-1]: b["position"] for p, b in posted if p.endswith("/discussions") and "position" in b}
+    ctx = next(v for k, v in pos.items() if "context" in k)
+    added = next(v for k, v in pos.items() if "added" in k)
+    assert (ctx["old_line"], ctx["new_line"]) == (1, 1)
+    assert added["new_line"] == 2 and "old_line" not in added

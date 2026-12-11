@@ -84,8 +84,9 @@ class GitLab:
 
     # writes: called only from Service.publish / the approve endpoint, after the user clicked. Every comment body goes
     # through no_quick_actions: GitLab runs /merge, /approve, ... found at a line start in notes made through the API.
-    async def post_inline(self, iid: int, body: str, version: dict, file: str, line: int, side: str,
+    async def post_inline(self, iid: int, body: str, version: dict, file: str, lines: dict,
                           old_path: str | None = None) -> str:
+        """lines: {"new_line": n} for an added line, {"old_line": n} for a removed one, both for any other line."""
         position = {
             "position_type": "text",
             "base_sha": version["base_commit_sha"],
@@ -94,7 +95,7 @@ class GitLab:
             "new_path": file,
             "old_path": old_path or file,
         }
-        position["old_line" if side == "old" else "new_line"] = line
+        position.update(lines)
         d = await self._req("POST", f"{self._mr(iid)}/discussions", json={"body": no_quick_actions(body), "position": position})
         return self._note_url(iid, d["notes"][0]["id"])
 

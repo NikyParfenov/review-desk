@@ -68,6 +68,9 @@ class GitCache:
     def diff(self, base: str, head: str) -> str:
         return self._git("diff", "--no-color", base, head)
 
+    def file_diff(self, base: str, head: str, path: str) -> str:
+        return self._git("diff", "--no-color", base, head, "--", path)
+
     def diff_stats(self, base: str, head: str) -> dict:
         """Size of the MR: files changed, lines added and deleted (binary files count as files only)."""
         files = added = deleted = 0
@@ -106,3 +109,40 @@ class GitCache:
                 subprocess.run(["git", "--git-dir", str(self.git_dir), "worktree", "prune"], capture_output=True,
                                timeout=GIT_TIMEOUT_SEC)
             await asyncio.to_thread(rm)
+
+
+_HUNK = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+
+def line_position(file_diff: str, line: int, side: str) -> dict:
+    """GitLab's line numbers for a comment on `line` (head line for side=new, base line for side=old) in one file's
+    diff: an added line has only new_line, a removed one only old_line, any other line both. GitLab refuses an unchanged
+    line given one number ("line_code can't be blank"), and the other number shifts by what the hunks above added."""
+    old = new = 0  # last line numbers seen on each side
+    in_hunk = False
+    for text in file_diff.splitlines():
+        m = _HUNK.match(text)
+        if m:
+            o, n = int(m.group(1)), int(m.group(2))
+            if line < (n if side == "new" else o):  # between hunks: the shift so far holds
+                break
+            old, new, in_hunk = o - 1, n - 1, True
+        elif not in_hunk or text.startswith("\\"):  # file headers, "\ No newline at end of file"
+            continue
+        elif text.startswith("+"):
+            new += 1
+            if side == "new" and new == line:
+                return {"new_line": line}
+        elif text.startswith("-"):
+            old += 1
+            if side == "old" and old == line:
+                return {"old_line": line}
+        elif text.startswith(" ") or text == "":
+            old += 1
+            new += 1
+            if (new if side == "new" else old) == line:
+                return {"old_line": old, "new_line": new}
+        else:  # the next file's "diff --git"
+            in_hunk = False
+    shift = new - old  # past the last line counted: unchanged, shifted by what the hunks above added
+    return {"old_line": line - shift, "new_line": line} if side == "new" else {"old_line": line, "new_line": line + shift}
