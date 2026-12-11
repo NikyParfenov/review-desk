@@ -24,6 +24,7 @@ Initial public release.
 - A Waiting verdict turns into Approve, Changes or No changes once you resolve the threads it waited on, or the MR is merged
 - One Date column (created, or merged for merged MRs) and narrower columns: more room for MR titles
 - Line comments on unchanged lines post: GitLab needs both old and new line numbers there (it answered 400 "line_code can't be blank")
+- Agent CLIs found off PATH too: usual install folders and Claude bundled with the desktop app; `~` in `bin` works
 - GitLab quick actions in posted text are escaped
 - Auto-refresh while the dashboard tab is visible (off / 5 / 15 / 30 min, default 15): only changed MRs are re-read
   in full; each repo shows when it was last read

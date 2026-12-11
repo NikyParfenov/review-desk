@@ -40,15 +40,47 @@ class AgentError(Exception):
     pass
 
 
+# where the installers put the CLIs: a server started outside a login shell (IDE, launchd) often lacks them on PATH
+FALLBACK_BIN_DIRS = ["~/.local/bin", "~/.claude/local", "/opt/homebrew/bin", "/usr/local/bin", "~/.npm-global/bin"]
+# Claude installed with the desktop app only: its CLI lives in a folder named after the version, so no fixed path
+DESKTOP_CLAUDE_GLOB = "~/Library/Application Support/Claude/claude-code/*/*/claude.app/Contents/MacOS/claude"
+
+
+def _version_key(path: str) -> tuple:
+    v = Path(path).parents[4].name  # .../claude-code/<version>/<build>/claude.app/Contents/MacOS/claude
+    return tuple(int(x) if x.isdigit() else 0 for x in re.split(r"[.\-]", v))
+
+
+def _desktop_claude() -> str | None:
+    if not DESKTOP_CLAUDE_GLOB:
+        return None
+    import glob
+    found = [p for p in glob.glob(os.path.expanduser(DESKTOP_CLAUDE_GLOB)) if os.access(p, os.X_OK)]
+    return max(found, key=_version_key) if found else None
+
+
+def resolve_bin(name: str) -> str | None:
+    """The CLI to run: `bin` from settings ("claude", a full path, or ~/...), found on PATH or in an install dir."""
+    name = os.path.expanduser(name)
+    found = shutil.which(name)
+    if found or os.sep in name:
+        return found
+    for d in FALLBACK_BIN_DIRS:
+        p = os.path.join(os.path.expanduser(d), name)
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return _desktop_claude() if name == "claude" else None
+
+
 def available_backends(settings: dict) -> list[str]:
     """Backends whose CLI is installed on this machine (either may be missing)."""
-    return [b for b in BACKENDS if shutil.which(settings[b]["bin"])]
+    return [b for b in BACKENDS if resolve_bin(settings[b]["bin"])]
 
 
 def pick_backend(requested: str | None, settings: dict) -> str:
     avail = available_backends(settings)
     if not avail:
-        raise AgentError("neither `claude` nor `codex` CLI is installed (or not on PATH)")
+        raise AgentError("neither `claude` nor `codex` CLI found: on PATH, in ~/.local/bin and the like, in the Claude desktop app, or at `bin` in config.json")
     if requested:
         if requested not in avail:
             raise AgentError(f"`{settings[requested]['bin'] if requested in BACKENDS else requested}` is not installed")
@@ -71,7 +103,7 @@ def claude_cmd(settings: dict, run_dir: Path, skill: str = "") -> list[str]:
     }
     (run_dir / "claude-settings.json").write_text(json.dumps(run_settings, indent=1))
     # stream-json: same final result line as json, plus every tool call (incl. subagents) for the run log
-    cmd = [c["bin"], "-p", "--output-format", "stream-json", "--verbose",
+    cmd = [resolve_bin(c["bin"]) or c["bin"], "-p", "--output-format", "stream-json", "--verbose",
            "--json-schema", json.dumps(REVIEW_SCHEMA),
            "--permission-mode", "dontAsk",
            "--allowedTools", ",".join(READ_TOOLS + list(c.get("extra_allowed_tools") or [])),
@@ -89,7 +121,7 @@ def claude_cmd(settings: dict, run_dir: Path, skill: str = "") -> list[str]:
 def codex_cmd(settings: dict, run_dir: Path, workdir: Path) -> list[str]:
     c = settings["codex"]
     (run_dir / "schema.json").write_text(json.dumps(REVIEW_SCHEMA))
-    cmd = [c["bin"], "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", "--color", "never",
+    cmd = [resolve_bin(c["bin"]) or c["bin"], "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ephemeral", "--color", "never",
            "-C", str(workdir), "--output-schema", str(run_dir / "schema.json"),
            "-o", str(run_dir / "codex-last-message.json")]
     if c.get("model"):

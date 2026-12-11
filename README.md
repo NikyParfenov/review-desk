@@ -100,6 +100,10 @@ also in the header; only changed MRs are read in full and no review is started),
 `default_backend`, per-backend `model`, Claude `mcp_config` / `extra_allowed_tools` / `allowed_domains` /
 `review_plugins`, Codex `config_overrides`.
 
+Agent CLIs are found by themselves: on `PATH`, then in the usual install folders (`~/.local/bin`, `/opt/homebrew/bin`,
+...), and for Claude also inside the Claude desktop app (its newest version). Set `claude.bin` / `codex.bin` only for
+another location: a full path, `~/...` works too.
+
 Review runs get none of your Claude Code plugins, so installing one for other work does not change reviews. Keep some
 with `claude.review_plugins` (e.g. `["security-guidance"]`); the plugin of a repo's review skill is kept automatically.
 The review panel shows the method used, and hovering it lists the plugins, invoked skills and tool calls. Restart the app after editing.
