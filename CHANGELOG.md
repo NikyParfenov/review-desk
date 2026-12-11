@@ -21,7 +21,7 @@ Initial public release.
 - A narrow Checks column next to Status: merge conflicts or a needed rebase, then the pipeline of the current commit
   (passed, failed, running or stopped) (re-read on every refresh, quick ones too)
 - "↩ N open" next to the comment counts: your open threads still waiting for the author, listed on hover
-- A Waiting verdict turns into Approve, Changes or No changes once you resolve the threads it waited on
+- A Waiting verdict turns into Approve, Changes or No changes once you resolve the threads it waited on, or the MR is merged
 - One Date column (created, or merged for merged MRs) and narrower columns: more room for MR titles
 - GitLab quick actions in posted text are escaped
 - Auto-refresh while the dashboard tab is visible (off / 5 / 15 / 30 min, default 15): only changed MRs are re-read

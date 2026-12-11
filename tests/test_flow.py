@@ -1551,3 +1551,13 @@ async def test_no_changes_waiting_turns_into_no_changes_once_resolved(env):
     discussions[0]["notes"][0]["resolved"] = True
     await svc.refresh_repo(rid)
     assert _row(svc, rid, 7)["review"]["verdict_now"] == "no_changes"
+
+
+async def test_waiting_of_a_merged_mr_turns_into_a_verdict(env):
+    """Merged, nothing waits for the author any more: its rows carry no threads, the review's findings decide."""
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    await svc.refresh_repo(rid)
+    review = store.add_review(rid, 5, "x", "replies", "claude")
+    store.set_review(review, status="done", result=json.dumps({"verdict": "waiting_for_author", "summary": ""}))
+    r = _row(svc, rid, 5)["review"]
+    assert r["verdict_now"] == "approve" and r["verdict_why"] == "merged"

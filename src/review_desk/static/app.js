@@ -84,7 +84,7 @@ function reviewCell(m) {
   if (r.status === "failed") return `<span class="badge b-failed" title="${esc(r.error)}">failed</span>`;
   // Waiting whose threads I resolved since: the server says what the review's own findings make of it
   const v = r.verdict_now || r.result?.verdict;
-  const why = r.verdict_now ? `${VERDICT[v] || v}: your open threads were resolved after this review (it said Waiting for author)`
+  const why = r.verdict_now ? `${VERDICT[v] || v}: ${r.verdict_why === "merged" ? "the MR was merged" : "your open threads were resolved"} after this review (it said Waiting for author)`
     : VERDICT[v] || v || "";
   const label = VERDICT_SHORT[v] || VERDICT[v] || v || "done";
   if (r.stale) // the verdict itself shows it: a second word would wrap the cell

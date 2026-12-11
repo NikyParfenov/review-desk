@@ -602,9 +602,10 @@ class Service:
                         posted += bool(f.get("posted_url"))
                     r = {**r, "counts": counts, "posted": posted, "stale": bool(m.get("head_sha")) and r["head_sha"] != m.get("head_sha")}
                 waiting = open_threads(m, r)
-                if r and (r.get("result") or {}).get("verdict") == "waiting_for_author" and not waiting \
-                        and m.get("mode") != "merged":
-                    # Waiting = my open threads wait for the author; resolved since, the review's own findings decide
+                if r and (r.get("result") or {}).get("verdict") == "waiting_for_author" and not waiting:
+                    # Waiting = my open threads wait for the author; resolved since (or merged: nothing waits any
+                    # more, and merged rows carry no threads), the review's own findings decide
+                    r["verdict_why"] = "merged" if m.get("mode") == "merged" else "resolved"
                     r["verdict_now"] = "no_changes" if r.get("mode") == "no-changes" else \
                         "request_changes" if counts["critical"] or counts["important"] else "approve"
                 desc = (m.get("description") or "").strip()
