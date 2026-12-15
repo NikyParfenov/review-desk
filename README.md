@@ -87,7 +87,7 @@ The server listens on 127.0.0.1 only and rejects requests with a foreign `Host` 
 | GitLab URL | `https://gitlab.example.com` |
 | Project path | `group/backend` |
 | Git URL | empty = https with the token; or your ssh URL |
-| Only MRs where I'm a reviewer | on by default. Off = every open MR of the project, the others in their own "Not a reviewer" section; "Review all" skips them. Also in the repo header: "Show: My reviews / All MRs" |
+| Only my reviews | MRs where you are a reviewer; on by default. Off = every open MR of the project, the others in their own "Not a reviewer" section; "Review all" skips them. Also in the repo header |
 | Token | separate personal access token: `api` (comments, approve) + `read_repository` (https clone). Stored in the Keychain |
 | Review rules | repo-specific instructions appended to the prompt (ticket format, out-of-scope repos) |
 | Jira (optional) | Jira Cloud URL, email, API token (Keychain, shared per site+email), project keys. Tickets found in the branch, title or commits (up to 3) are checked: done / missing / beyond the ticket |

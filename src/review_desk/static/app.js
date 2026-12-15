@@ -154,7 +154,7 @@ function ago(ts) {
 
 function repoCard({ repo, mrs, has_token, refreshing, refreshed_at, refresh_error }) {
   const key = `repo:${repo.id}`;
-  const shown = mrs.filter(mergedVisible);
+  const shown = mrs.filter((m) => mergedVisible(m) && (repo.all_mrs || isMine(m)));
   const open = shown.filter((m) => m.mode !== "merged");
   const mine = open.filter(isMine), others = open.filter((m) => !isMine(m)); // others: only with "all MRs" on
   const todo = mine.filter((m) => ["full", "follow-up", "replies"].includes(m.mode) && !m.draft).length;
@@ -170,8 +170,7 @@ function repoCard({ repo, mrs, has_token, refreshing, refreshed_at, refresh_erro
       ${refreshing ? "" : ago(refreshed_at)}
       ${refresh_error ? `<span class="badge b-error" title="${esc(refresh_error)}">auto-refresh failed</span>` : ""}
       <span class="grow"></span>
-      <span class="repo-defaults" title="Which open MRs to list: those where you are a reviewer, or every one of the project (the others in their own section)"><span class="muted">Show:</span><select class="small" data-repo-list="${repo.id}" ${refreshing ? "disabled" : ""}>
-        <option value="" ${repo.all_mrs ? "" : "selected"}>My reviews</option><option value="1" ${repo.all_mrs ? "selected" : ""}>All MRs</option></select></span>
+      <label class="only-mine" title="On: only MRs where you are a reviewer. Off: every open MR of the project, the others in their own section"><input type="checkbox" data-repo-list="${repo.id}" ${repo.all_mrs ? "" : "checked"} ${refreshing ? "disabled" : ""}> Only my reviews</label>
       ${repoDefaults(repo)}
       <button class="small" data-refresh="${repo.id}" ${refreshing ? "disabled" : ""}>${refreshing ? "refreshing…" : "Refresh"}</button>
       <button class="small" data-pending="${repo.id}" title="Review every MR here that has no up-to-date review${others.length ? " (only where you are a reviewer)" : ""}">Review all</button>
@@ -354,13 +353,14 @@ document.addEventListener("change", (e) => {
   guard(async () => { await api("PATCH", `/api/repos/${id}/defaults`, body); await load(); });
 });
 
-// which MRs are listed: another list, so GitLab is read at once
-const refreshRepo = (id) => api("POST", `/api/repos/${id}/refresh`).then(load).catch((err) => toast("Refresh: " + err.message, 7000));
+// which MRs are listed. Only mine: the others are hidden, no need to ask GitLab (the next refresh drops them).
+// All: a quick refresh, so only the added MRs are read in full
+const refreshRepo = (id, quick = false) => api("POST", `/api/repos/${id}/refresh?quick=${quick}`).then(load).catch((err) => toast("Refresh: " + err.message, 7000));
 document.addEventListener("change", (e) => {
   const s = e.target.closest("[data-repo-list]");
   if (!s) return;
-  const id = s.dataset.repoList, all_mrs = !!s.value;
-  guard(async () => { await api("PATCH", `/api/repos/${id}/defaults`, { all_mrs }); refreshRepo(id); await load(); });
+  const id = s.dataset.repoList, all_mrs = !s.checked;
+  guard(async () => { await api("PATCH", `/api/repos/${id}/defaults`, { all_mrs }); if (all_mrs) refreshRepo(id, true); await load(); });
 });
 
 // the method list belongs to the row's agent: switching Claude/Codex swaps it
@@ -390,7 +390,7 @@ document.addEventListener("change", (e) => {
 
 document.addEventListener("click", (e) => {
   const c = e.target.closest("[data-collapse]");
-  if (c && !e.target.closest("button,a,select")) {
+  if (c && !e.target.closest("button,a,select,label")) {
     const k = c.dataset.collapse;
     collapsed.has(k) ? collapsed.delete(k) : collapsed.add(k);
     saveCollapsed();
@@ -513,7 +513,7 @@ $("#repoForm").onsubmit = (e) => {
   guard(async () => {
     if (editingRepo) {
       await api("PUT", `/api/repos/${editingRepo.id}`, body);
-      if (!!editingRepo.all_mrs !== body.all_mrs) refreshRepo(editingRepo.id); // another list of MRs: read it now
+      if (body.all_mrs && !editingRepo.all_mrs) refreshRepo(editingRepo.id, true); // as the header switch
     } else refreshRepo((await api("POST", "/api/repos", body)).id);
     $("#repoDialog").close();
     await load();

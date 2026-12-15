@@ -192,9 +192,9 @@ def create_app(service: Service | None = None) -> FastAPI:
         return {"ok": True}
 
     @app.post("/api/repos/{repo_id}/refresh")
-    async def refresh(repo_id: int, req: Request):
+    async def refresh(repo_id: int, req: Request, quick: bool = False):
         try:
-            states = await svc(req).refresh_repo(repo_id)
+            states = await svc(req).refresh_repo(repo_id, quick)
         except ServiceError:
             raise
         except Exception as e:

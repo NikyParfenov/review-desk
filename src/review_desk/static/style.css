@@ -201,6 +201,8 @@ fieldset.jira legend { font-size: 13px; color: var(--muted); padding: 0 4px; }
 .tk-list.missing b { color: var(--warn, #b7791f); }
 .repo-defaults { display: inline-flex; align-items: center; gap: 6px; margin-right: 6px; }
 .repo-defaults .muted { font-size: 12px; }
+.only-mine { display: inline-flex; align-items: center; gap: 6px; margin-right: 10px; font-size: 13px; cursor: pointer; }
+.only-mine input { margin: 0; }
 .repo-defaults select.skill { max-width: 170px; text-overflow: ellipsis; }
 table.mrs td.mr .mr-title.more { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
 h3 .badge.verdict { font-size: 13px; padding: 2px 10px; vertical-align: 1px; }

@@ -1703,3 +1703,18 @@ async def test_all_mrs_setting_is_saved_and_off_by_default(env):
         assert repo()["all_mrs"] == 1
         assert (await c.patch(url + "/defaults", json={"all_mrs": False})).status_code == 200
         assert repo()["all_mrs"] == 0
+
+
+async def test_switching_to_all_mrs_reads_only_the_added_ones_in_full(env):
+    from review_desk.app import create_app
+    app = create_app(env["svc"])
+    app.state.svc = env["svc"]
+    await env["svc"].refresh_repo(env["repo_id"])
+    env["requested"].clear()
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8765") as c:
+        url = f"/api/repos/{env['repo_id']}"
+        await c.patch(url + "/defaults", json={"all_mrs": True})
+        assert (await c.post(url + "/refresh?quick=true")).status_code == 200
+    read = {p.split("/merge_requests/")[1] for _, p in env["requested"] if "/merge_requests/" in p}
+    assert "9/versions" in read and "7/versions" not in read  # !7 is unchanged: its stored state is reused
+    assert {m["iid"] for m in env["store"].mrs(env["repo_id"])} == {5, 7, 8, 9, 10}
