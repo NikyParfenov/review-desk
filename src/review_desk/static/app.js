@@ -63,8 +63,8 @@ async function load() {
   schedule();
 }
 
-// refreshes shown in the middle of the page until they end: started by a click, or running when the page opened.
-// A later auto-refresh only dims the repo's Refresh button: no box over the list every few minutes
+// refreshes shown in the middle of the page until they end: started by a click, or running when the page
+// opened or the tab came back. An auto-refresh while the tab stays in view only dims the repo's Refresh button: no box over the list every few minutes
 const asked = new Set(); // repo ids, clicked here: end with their request
 const watched = new Set(); // repo ids, running on the server: end when the overview says so
 function showLoading() {
@@ -468,7 +468,14 @@ async function autoRefresh(show = false) {
   if (started.length) load().catch(() => {}); // dims Refresh; the fast poll picks up the result
 }
 setInterval(() => autoRefresh(), 60000);
-document.addEventListener("visibilitychange", () => autoRefresh()); // back to the tab: catch up at once
+// the page opened, or back to the tab: catch up at once, and show whatever is being read
+async function arrive() {
+  await guard(load);
+  for (const r of data?.repos || []) if (r.refreshing) watched.add(r.repo.id);
+  showLoading();
+  await autoRefresh(true);
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") arrive(); });
 
 $("#refreshAll").onclick = () => { for (const r of data.repos) if (r.has_token && !r.refreshing && !asked.has(r.repo.id)) refreshRepo(r.repo.id); };
 
@@ -783,8 +790,4 @@ $("#themeToggle").onclick = () => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paintThemeButton);
 paintThemeButton();
 
-loadSkills().then(() => guard(load)).then(() => {
-  for (const r of data?.repos || []) if (r.refreshing) watched.add(r.repo.id); // reloaded in the middle of a refresh
-  showLoading();
-  return autoRefresh(true);
-});
+loadSkills().then(arrive);
