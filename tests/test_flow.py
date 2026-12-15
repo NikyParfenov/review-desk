@@ -1718,3 +1718,19 @@ async def test_switching_to_all_mrs_reads_only_the_added_ones_in_full(env):
     read = {p.split("/merge_requests/")[1] for _, p in env["requested"] if "/merge_requests/" in p}
     assert "9/versions" in read and "7/versions" not in read  # !7 is unchanged: its stored state is reused
     assert {m["iid"] for m in env["store"].mrs(env["repo_id"])} == {5, 7, 8, 9, 10}
+
+
+async def test_overview_shows_how_far_a_refresh_got(env, monkeypatch):
+    svc, rid = env["svc"], env["repo_id"]
+    seen, real = [], svc._pipeline
+
+    async def pipeline(*a):
+        seen.append(svc.overview()[0]["progress"])
+        return await real(*a)
+    monkeypatch.setattr(svc, "_pipeline", pipeline)
+    assert svc.overview()[0]["progress"] is None
+    await svc.refresh_repo(rid)
+    total = len(seen)
+    assert total >= 2 and seen[0] == {"done": 0, "total": total}
+    assert seen[-1]["done"] > 0
+    assert svc.overview()[0]["progress"] is None  # over: nothing left to show

@@ -33,6 +33,9 @@ flowchart LR
    re-reads `/approvals` (approvals don't move `updated_at`); merged rows already stored are kept. A failure shows
    "auto-refresh failed" on the repo and waits a full interval. The Refresh buttons always read everything.
    Auto-refresh never starts reviews.
+   While a repo is read, `/api/overview` gives its `progress` (`Service.progress`: open MRs read / listed). A refresh
+   started by a click (Refresh, Refresh all, “Only my reviews” off, a new repo) shows it in the middle of the page
+   (`asked`, `showLoading` in `app.js`); auto-refresh shows only in the repo header.
    Every refresh, quick ones too, reads each open MR's `/pipelines` (a finished pipeline doesn't move `updated_at`):
    `Service._pipeline` keeps the newest pipeline of the current head SHA (or the newest one if it is a merged results
    pipeline, `ref` exactly `refs/merge-requests/<iid>/merge`), else none. Re-reading one MR (review start, Publish, Approve) keeps the

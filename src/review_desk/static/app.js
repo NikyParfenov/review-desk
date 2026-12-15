@@ -62,9 +62,19 @@ async function load() {
   schedule();
 }
 
+// refreshes started by a click: shown in the middle of the page until they end. Auto-refresh only shows in the repo header
+const asked = new Set(); // repo ids
+function showLoading() {
+  const repos = (data?.repos || []).filter((r) => asked.has(r.repo.id));
+  const done = repos.reduce((n, r) => n + (r.progress?.done || 0), 0), total = repos.reduce((n, r) => n + (r.progress?.total || 0), 0);
+  $("#loading").classList.toggle("hidden", !asked.size);
+  $("#loadingWhat").textContent = asked.size > 1 ? `${asked.size} repositories` : repos[0]?.repo.name || "";
+  $("#loadingCount").textContent = total ? `${done} of ${total} read` : "Getting the list…";
+}
+
 function schedule() {
   clearTimeout(pollTimer);
-  const busy = data.running > 0 || data.repos.some((r) => r.refreshing);
+  const busy = data.running > 0 || asked.size > 0 || data.repos.some((r) => r.refreshing);
   pollTimer = setTimeout(async () => {
     await guard(load);
     if (openReview) await guard(() => showReview(openReview, true));
@@ -153,6 +163,7 @@ function ago(ts) {
 }
 
 function repoCard({ repo, mrs, has_token, refreshing, refreshed_at, refresh_error }) {
+  refreshing ||= asked.has(repo.id); // clicked, the server has not said so yet
   const key = `repo:${repo.id}`;
   const shown = mrs.filter((m) => mergedVisible(m) && (repo.all_mrs || isMine(m)));
   const open = shown.filter((m) => m.mode !== "merged");
@@ -172,7 +183,7 @@ function repoCard({ repo, mrs, has_token, refreshing, refreshed_at, refresh_erro
       <span class="grow"></span>
       <label class="only-mine" title="On: only MRs where you are a reviewer. Off: every open MR of the project, the others in their own section"><input type="checkbox" data-repo-list="${repo.id}" ${repo.all_mrs ? "" : "checked"} ${refreshing ? "disabled" : ""}> Only my reviews</label>
       ${repoDefaults(repo)}
-      <button class="small" data-refresh="${repo.id}" ${refreshing ? "disabled" : ""}>${refreshing ? "refreshing…" : "Refresh"}</button>
+      <button class="small" data-refresh="${repo.id}" ${refreshing ? "disabled" : ""}>${refreshing ? '<span class="spin"></span>refreshing…' : "Refresh"}</button>
       <button class="small" data-pending="${repo.id}" title="Review every MR here that has no up-to-date review${others.length ? " (only where you are a reviewer)" : ""}">Review all</button>
       <button class="small icon" data-edit="${repo.id}" title="Repository settings" aria-label="Repository settings">⚙</button>
     </div>
@@ -187,6 +198,7 @@ function repoCard({ repo, mrs, has_token, refreshing, refreshed_at, refresh_erro
 }
 
 function render() {
+  showLoading();
   const parts = [];
   if (!data.backends.length) parts.push("⚠ neither claude nor codex CLI found");
   if (data.running) parts.push(`agents running: ${data.running}`);
@@ -355,12 +367,22 @@ document.addEventListener("change", (e) => {
 
 // which MRs are listed. Only mine: the others are hidden, no need to ask GitLab (the next refresh drops them).
 // All: a quick refresh, so only the added MRs are read in full
-const refreshRepo = (id, quick = false) => api("POST", `/api/repos/${id}/refresh?quick=${quick}`).then(load).catch((err) => toast("Refresh: " + err.message, 7000));
+async function refreshRepo(id, quick = false) {
+  id = +id;
+  asked.add(id);
+  showLoading();
+  const reading = api("POST", `/api/repos/${id}/refresh?quick=${quick}`);
+  load().catch(() => {}); // the header shows it too, and the fast poll starts
+  try { await reading; } catch (err) { toast("Refresh: " + err.message, 7000); }
+  asked.delete(id);
+  showLoading();
+  await guard(load);
+}
 document.addEventListener("change", (e) => {
   const s = e.target.closest("[data-repo-list]");
   if (!s) return;
   const id = s.dataset.repoList, all_mrs = !s.checked;
-  guard(async () => { await api("PATCH", `/api/repos/${id}/defaults`, { all_mrs }); if (all_mrs) refreshRepo(id, true); await load(); });
+  guard(async () => { await api("PATCH", `/api/repos/${id}/defaults`, { all_mrs }); if (all_mrs) refreshRepo(id, true); else await load(); });
 });
 
 // the method list belongs to the row's agent: switching Claude/Codex swaps it
@@ -400,7 +422,7 @@ document.addEventListener("click", (e) => {
   if (!t) return;
   e.preventDefault();
   const d = t.dataset;
-  if (d.refresh) return guard(async () => { t.disabled = true; t.textContent = "refreshing…"; await api("POST", `/api/repos/${d.refresh}/refresh`); await load(); });
+  if (d.refresh) return refreshRepo(d.refresh);
   if (d.pending) return reviewPending(+d.pending);
   if (d.edit) return openRepoDialog(data.repos.find((r) => r.repo.id == d.edit).repo);
   if (d.open) return guard(() => showReview(+d.open));
@@ -443,10 +465,7 @@ async function autoRefresh() {
 setInterval(autoRefresh, 60000);
 document.addEventListener("visibilitychange", autoRefresh); // back to the tab: catch up at once
 
-$("#refreshAll").onclick = () => guard(async () => {
-  await Promise.allSettled(data.repos.filter((r) => r.has_token).map((r) => api("POST", `/api/repos/${r.repo.id}/refresh`)));
-  await load();
-});
+$("#refreshAll").onclick = () => { for (const r of data.repos) if (r.has_token && !r.refreshing && !asked.has(r.repo.id)) refreshRepo(r.repo.id); };
 
 // MRs that need a review (new, updated, replies) and have no fresh one; one repo or all of them
 const reviewPending = (repoId = null) => guard(async () => {

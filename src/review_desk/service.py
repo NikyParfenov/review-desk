@@ -151,6 +151,7 @@ class Service:
         self.active = 0
         self.tasks: dict[int, asyncio.Task] = {}
         self.refreshing: set[int] = set()
+        self.progress: dict[int, list[int]] = {}  # repo id -> [open MRs read, open MRs listed], while refreshing
         self.transport = transport  # tests inject a fake GitLab
         self.refreshed_at: dict[int, float] = {}  # repo id -> last successful refresh (this process)
         self.refresh_errors: dict[int, str] = {}  # repo id -> why the last automatic refresh failed
@@ -225,6 +226,7 @@ class Service:
                 listed = await gl.open_mrs(None if repo.get("all_mrs") else me)
                 known = {m["iid"]: m for m in self.store.mrs(repo_id)}
                 lim = asyncio.Semaphore(4)
+                progress = self.progress[repo_id] = [0, len(listed)]
 
                 def unchanged(m) -> dict | None:
                     k = known.get(m["iid"])
@@ -238,6 +240,7 @@ class Service:
                     async with lim:
                         state["pipeline"] = await self._pipeline(gl, m["iid"], m.get("sha"))
                     state["reviewer"] = not repo.get("all_mrs") or is_reviewer(m, me)
+                    progress[0] += 1
                     return state
 
                 async def _one(m):
@@ -271,6 +274,7 @@ class Service:
             return states
         finally:
             self.refreshing.discard(repo_id)
+            self.progress.pop(repo_id, None)
 
     async def auto_refresh(self) -> list[int]:
         """Called by an open, visible dashboard tab (about once a minute). Starts a quick refresh, in the background, of
@@ -662,10 +666,12 @@ class Service:
                             "description_preview": desc[:600] + ("…" if len(desc) > 600 else ""), "review": r,
                             "open_threads": waiting, "fixed_threads": fixed_threads(m, r)})
             jira = bool(repo.get("jira_url") and repo.get("jira_email"))
+            progress = self.progress.get(repo["id"])
             out.append({"repo": repo, "has_token": keychain.has_token(repo["id"]),
                         "has_jira_token": jira and keychain.has_jira_token(jira_base(repo["jira_url"]),
                                                                            repo["jira_email"]),
                         "refreshing": repo["id"] in self.refreshing, "mrs": mrs,
+                        "progress": {"done": progress[0], "total": progress[1]} if progress else None,
                         "refreshed_at": self.refreshed_at.get(repo["id"]) or self.store.mrs_refreshed_at(repo["id"]),
                         "refresh_error": self.refresh_errors.get(repo["id"])})
         return out
