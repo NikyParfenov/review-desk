@@ -1696,3 +1696,10 @@ async def test_all_mrs_setting_is_saved_and_off_by_default(env):
         assert repo()["all_mrs"]
         assert (await c.put(url, json={**body, "all_mrs": False})).status_code == 200
         assert not repo()["all_mrs"]
+        # the repo header saves it alone, the rest of the repo stays
+        assert (await c.patch(url + "/defaults", json={"all_mrs": True})).status_code == 200
+        assert repo()["all_mrs"] == 1 and repo()["path"] == "grp/x"
+        assert (await c.patch(url + "/defaults", json={"backend": "claude"})).status_code == 200
+        assert repo()["all_mrs"] == 1
+        assert (await c.patch(url + "/defaults", json={"all_mrs": False})).status_code == 200
+        assert repo()["all_mrs"] == 0

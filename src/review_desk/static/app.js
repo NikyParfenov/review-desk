@@ -170,6 +170,8 @@ function repoCard({ repo, mrs, has_token, refreshing, refreshed_at, refresh_erro
       ${refreshing ? "" : ago(refreshed_at)}
       ${refresh_error ? `<span class="badge b-error" title="${esc(refresh_error)}">auto-refresh failed</span>` : ""}
       <span class="grow"></span>
+      <span class="repo-defaults" title="Which open MRs to list: those where you are a reviewer, or every one of the project (the others in their own section)"><span class="muted">Show:</span><select class="small" data-repo-list="${repo.id}" ${refreshing ? "disabled" : ""}>
+        <option value="" ${repo.all_mrs ? "" : "selected"}>My reviews</option><option value="1" ${repo.all_mrs ? "selected" : ""}>All MRs</option></select></span>
       ${repoDefaults(repo)}
       <button class="small" data-refresh="${repo.id}" ${refreshing ? "disabled" : ""}>${refreshing ? "refreshing…" : "Refresh"}</button>
       <button class="small" data-pending="${repo.id}" title="Review every MR here that has no up-to-date review${others.length ? " (only where you are a reviewer)" : ""}">Review all</button>
@@ -351,6 +353,15 @@ document.addEventListener("change", (e) => {
   guard(async () => { await api("PATCH", `/api/repos/${id}/defaults`, body); await load(); });
 });
 
+// which MRs are listed: another list, so GitLab is read at once
+const refreshRepo = (id) => api("POST", `/api/repos/${id}/refresh`).then(load).catch((err) => toast("Refresh: " + err.message, 7000));
+document.addEventListener("change", (e) => {
+  const s = e.target.closest("[data-repo-list]");
+  if (!s) return;
+  const id = s.dataset.repoList, all_mrs = !!s.value;
+  guard(async () => { await api("PATCH", `/api/repos/${id}/defaults`, { all_mrs }); refreshRepo(id); await load(); });
+});
+
 // the method list belongs to the row's agent: switching Claude/Codex swaps it
 function skillSelect(repo, m) {
   const key = `${repo.id}:${m.iid}`, backend = rowBackend(repo, m.iid);
@@ -499,11 +510,10 @@ $("#repoForm").onsubmit = (e) => {
     delete body[`${field}_custom`];
   }
   guard(async () => {
-    const refresh = (id) => api("POST", `/api/repos/${id}/refresh`).then(load).catch((err) => toast("Refresh: " + err.message, 7000));
     if (editingRepo) {
       await api("PUT", `/api/repos/${editingRepo.id}`, body);
-      if (!!editingRepo.all_mrs !== body.all_mrs) refresh(editingRepo.id); // another list of MRs: read it now
-    } else refresh((await api("POST", "/api/repos", body)).id);
+      if (!!editingRepo.all_mrs !== body.all_mrs) refreshRepo(editingRepo.id); // another list of MRs: read it now
+    } else refreshRepo((await api("POST", "/api/repos", body)).id);
     $("#repoDialog").close();
     await load();
   });

@@ -43,11 +43,12 @@ class RepoIn(BaseModel):
 
 
 class RepoDefaultsIn(BaseModel):
-    """Default agent and review method, changed from the repo header. Unknown keys are refused."""
+    """What the repo header changes: default agent and review method, which MRs are listed. Unknown keys are refused."""
     model_config = {"extra": "forbid"}
     backend: str | None = None
     skill: str | None = Field(None, max_length=200)
     codex_skill: str | None = Field(None, max_length=200)
+    all_mrs: bool | None = None
 
 
 class ReviewIn(BaseModel):
@@ -171,7 +172,7 @@ def create_app(service: Service | None = None) -> FastAPI:
         store = svc(req).store
         if not store.repo(repo_id):
             raise HTTPException(404, "repo not found")
-        data = {k: v.strip() for k, v in body.model_dump(exclude_none=True).items()}
+        data = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude_none=True).items()}
         if "backend" in data and data["backend"] not in BACKENDS:
             raise HTTPException(400, f"backend must be one of {', '.join(BACKENDS)}")
         store.update_repo(repo_id, data)
