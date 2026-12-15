@@ -101,8 +101,8 @@ dialog label input, dialog label select, dialog label textarea { color: var(--te
 /* middle of the page, under the review panel; clicks go through, the list stays usable */
 #loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 8; pointer-events: none;
   display: flex; align-items: center; gap: 20px; min-width: 380px; padding: 24px 32px; font-size: 15px; white-space: nowrap;
-  background: #3b5bdb; color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 14px; /* same blue in both themes: white text stays readable */
-  box-shadow: 0 0 0 6px rgba(59,91,219,.25), 0 16px 50px rgba(0,0,0,.5); font-variant-numeric: tabular-nums; }
+  background: rgba(47,69,150,.85); backdrop-filter: blur(6px); color: #fff; border: 1px solid rgba(255,255,255,.2); border-radius: 14px; /* same blue in both themes: white text stays readable */
+  box-shadow: 0 10px 34px rgba(0,0,0,.35); font-variant-numeric: tabular-nums; }
 #loading b { font-size: 18px; }
 #loading .muted { color: #fff; }
 #loading .spin { width: 34px; height: 34px; margin: 0; border-width: 4px; flex: none; }
