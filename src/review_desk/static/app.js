@@ -58,17 +58,21 @@ function skillOptions(selected, backend) {
 
 async function load() {
   data = await api("GET", "/api/overview");
+  for (const r of data.repos) if (!r.refreshing) watched.delete(r.repo.id);
   render();
   schedule();
 }
 
-// refreshes started by a click: shown in the middle of the page until they end. Auto-refresh only dims the repo's Refresh button
-const asked = new Set(); // repo ids
+// refreshes shown in the middle of the page until they end: started by a click, or running when the page opened.
+// A later auto-refresh only dims the repo's Refresh button: no box over the list every few minutes
+const asked = new Set(); // repo ids, clicked here: end with their request
+const watched = new Set(); // repo ids, running on the server: end when the overview says so
 function showLoading() {
-  const repos = (data?.repos || []).filter((r) => asked.has(r.repo.id));
+  const ids = new Set([...asked, ...watched]);
+  const repos = (data?.repos || []).filter((r) => ids.has(r.repo.id));
   const done = repos.reduce((n, r) => n + (r.progress?.done || 0), 0), total = repos.reduce((n, r) => n + (r.progress?.total || 0), 0);
-  $("#loading").classList.toggle("hidden", !asked.size);
-  $("#loadingWhat").textContent = asked.size > 1 ? `${asked.size} repositories` : repos[0]?.repo.name || "";
+  $("#loading").classList.toggle("hidden", !ids.size);
+  $("#loadingWhat").textContent = ids.size > 1 ? `${ids.size} repositories` : repos[0]?.repo.name || "";
   $("#loadingCount").textContent = total ? `${done} of ${total} read` : "Getting the list…";
 }
 
@@ -452,18 +456,19 @@ if ($("#mergedDays")) $("#mergedDays").onchange = (e) => setSetting({ merged_day
 if ($("#autoRefresh")) $("#autoRefresh").onchange = (e) => guard(async () => {
   await api("PATCH", "/api/settings", { auto_refresh_min: +e.target.value });
   await load();
-  autoRefresh();
+  autoRefresh(true);
 });
 
 // auto-refresh: only while this tab is visible. The server decides which repos are due (their own interval) and
 // refreshes them in the background, so several open tabs don't multiply GitLab calls.
-async function autoRefresh() {
+async function autoRefresh(show = false) {
   if (document.visibilityState !== "visible" || !data?.auto_refresh_min) return;
   const { started } = await api("POST", "/api/refresh-auto").catch(() => ({ started: [] }));
+  if (show) started.forEach((id) => watched.add(id));
   if (started.length) load().catch(() => {}); // dims Refresh; the fast poll picks up the result
 }
-setInterval(autoRefresh, 60000);
-document.addEventListener("visibilitychange", autoRefresh); // back to the tab: catch up at once
+setInterval(() => autoRefresh(), 60000);
+document.addEventListener("visibilitychange", () => autoRefresh()); // back to the tab: catch up at once
 
 $("#refreshAll").onclick = () => { for (const r of data.repos) if (r.has_token && !r.refreshing && !asked.has(r.repo.id)) refreshRepo(r.repo.id); };
 
@@ -778,4 +783,8 @@ $("#themeToggle").onclick = () => {
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", paintThemeButton);
 paintThemeButton();
 
-loadSkills().then(() => guard(load)).then(autoRefresh);
+loadSkills().then(() => guard(load)).then(() => {
+  for (const r of data?.repos || []) if (r.refreshing) watched.add(r.repo.id); // reloaded in the middle of a refresh
+  showLoading();
+  return autoRefresh(true);
+});
