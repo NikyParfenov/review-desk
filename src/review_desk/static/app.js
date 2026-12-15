@@ -62,7 +62,7 @@ async function load() {
   schedule();
 }
 
-// refreshes started by a click: shown in the middle of the page until they end. Auto-refresh only shows in the repo header
+// refreshes started by a click: shown in the middle of the page until they end. Auto-refresh only dims the repo's Refresh button
 const asked = new Set(); // repo ids
 function showLoading() {
   const repos = (data?.repos || []).filter((r) => asked.has(r.repo.id));
@@ -178,12 +178,12 @@ function repoCard({ repo, mrs, has_token, refreshing, refreshed_at, refresh_erro
       <div class="repo-title"><b>${esc(repo.name)}</b> <span class="muted">${esc(repo.path)}</span></div>
       <span class="muted">${summary}</span>
       ${has_token ? "" : '<span class="badge b-error">no token</span>'}
-      ${refreshing ? "" : ago(refreshed_at)}
+      ${ago(refreshed_at)}
       ${refresh_error ? `<span class="badge b-error" title="${esc(refresh_error)}">auto-refresh failed</span>` : ""}
       <span class="grow"></span>
       <label class="only-mine" title="On: only MRs where you are a reviewer. Off: every open MR of the project, the others in their own section"><input type="checkbox" data-repo-list="${repo.id}" ${repo.all_mrs ? "" : "checked"} ${refreshing ? "disabled" : ""}> Only my reviews</label>
       ${repoDefaults(repo)}
-      <button class="small" data-refresh="${repo.id}" ${refreshing ? "disabled" : ""}>${refreshing ? '<span class="spin"></span>refreshing…' : "Refresh"}</button>
+      <button class="small" data-refresh="${repo.id}" ${refreshing ? 'disabled title="Reading GitLab…"' : ""}>Refresh</button>
       <button class="small" data-pending="${repo.id}" title="Review every MR here that has no up-to-date review${others.length ? " (only where you are a reviewer)" : ""}">Review all</button>
       <button class="small icon" data-edit="${repo.id}" title="Repository settings" aria-label="Repository settings">⚙</button>
     </div>
@@ -460,7 +460,7 @@ if ($("#autoRefresh")) $("#autoRefresh").onchange = (e) => guard(async () => {
 async function autoRefresh() {
   if (document.visibilityState !== "visible" || !data?.auto_refresh_min) return;
   const { started } = await api("POST", "/api/refresh-auto").catch(() => ({ started: [] }));
-  if (started.length) load().catch(() => {}); // shows "refreshing…"; the fast poll picks up the result
+  if (started.length) load().catch(() => {}); // dims Refresh; the fast poll picks up the result
 }
 setInterval(autoRefresh, 60000);
 document.addEventListener("visibilitychange", autoRefresh); // back to the tab: catch up at once

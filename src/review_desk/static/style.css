@@ -132,7 +132,7 @@ h2.project .muted { font-size: 12px; font-weight: 400; }
 @keyframes pulse { 50% { opacity: .55; } }
 .spin { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border: 2px solid rgba(255,255,255,.4);
   border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
-#loading .spin, button .spin { border-color: var(--line); border-top-color: var(--accent); }
+#loading .spin { border-color: var(--line); border-top-color: var(--accent); }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* same column grid in every repo card */
