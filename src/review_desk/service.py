@@ -2,6 +2,7 @@
 import asyncio
 import json
 import shutil
+import textwrap
 import time
 import traceback
 from contextlib import asynccontextmanager
@@ -125,13 +126,20 @@ POST_MODES = ("inline", "single")  # line comments (+ one note for findings with
 
 
 def general_note(findings: list[dict]) -> str:
-    """One MR comment with the given findings grouped by severity, each prefixed with its file:line if it has one."""
-    parts = []
+    """One MR comment with the given findings grouped by severity, each prefixed with its file:line if it has one.
+    Numbers run on across the groups, so "point 3" names one finding. A finding's own lists and code are indented
+    under its number; the blank line after the label is needed: a list starting above 1 can't interrupt a paragraph."""
+    parts, n = [], 0
     for sev in SEVERITIES:
         group = [f for f in findings if f["severity"] == sev]
         if group:
-            lines = [f"- {location(f)} — {f['body_en']}" if location(f) else f"- {f['body_en']}" for f in group]
-            parts.append(SEV_LABEL[sev] + "\n" + "\n".join(lines))
+            lines = []
+            for f in group:
+                n += 1
+                text = f"{location(f)} — {f['body_en']}" if location(f) else f["body_en"]
+                marker = f"{n}. "
+                lines.append(marker + textwrap.indent(text.strip(), " " * len(marker))[len(marker):])
+            parts.append(SEV_LABEL[sev] + "\n\n" + "\n".join(lines))
     return "\n\n".join(parts)
 
 

@@ -12,6 +12,7 @@ Initial public release.
 - Claude Code and Codex agents, chosen per MR; parallel runs with a configurable limit
 - Review method per agent: built-in prompt or a skill, per repository and per MR
 - Findings you select, edit and publish as line comments or one message; approve from the dashboard
+- One message numbers the findings (1, 2, 3 across severities); lists and code inside a finding stay nested under its number
 - Binary verdict (approve / request changes) that follows your edits; the general comment opens with it and its
   summary, once per review, and can go out alone when there are no findings
 - General comment as a resolvable thread when it carries an important or critical finding, with a switch

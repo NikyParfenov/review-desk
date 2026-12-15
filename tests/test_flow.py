@@ -212,7 +212,7 @@ def test_general_note_groups_by_severity():
     note = general_note([{"severity": "minor", "file": "a.py", "line": 3, "body_en": "nit"},
                          {"severity": "critical", "file": None, "line": None, "body_en": "boom"}])
     assert note.index("Critical") < note.index("Minor")
-    assert "- `a.py:3` — nit" in note and "- boom" in note
+    assert "1. boom" in note and "2. `a.py:3` — nit" in note
 
 
 def test_parse_claude_variants():
@@ -399,7 +399,7 @@ async def test_single_message_mode_posts_everything_in_one_comment(env):
     assert "position" not in posted[0][1]
     body = posted[0][1]["body"]
     assert body.startswith("❌ **Verdict: Request changes**")
-    assert "- `app.py:2` — Line one." in body and "- Whole MR." in body
+    assert ". `app.py:2` — Line one." in body and ". Whole MR." in body
     assert all(f["posted_url"] for f in store.findings(rid))
 
 
@@ -1030,7 +1030,7 @@ async def test_verdict_is_not_repeated_with_later_findings(env):
     store.update_finding(later, {"selected": 0})
     await svc.publish(rid, "single")
     store.update_finding(later, {"selected": 1})
-    assert svc.preview(rid, "single")["general"] == "🟡 **Minor**\n- Later."
+    assert svc.preview(rid, "single")["general"] == "🟡 **Minor**\n\n1. Later."
 
 
 async def test_publish_on_a_merged_mr_is_refused(env):
@@ -1121,18 +1121,18 @@ async def test_gitlab_quick_actions_in_posted_text_are_neutralised(env):
     """GitLab runs /approve, /merge, ... at the start of a line in notes made through the API: agent text must not."""
     svc, store, posted = env["svc"], env["store"], env["posted"]
     rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
-    store.set_review(rid, status="done", result=json.dumps({"verdict": "approve", "summary": "Fine.\n/merge\n  /approve"}))
+    store.set_review(rid, status="done", result=json.dumps({"verdict": "approve", "summary": "Fine.\n/merge\n  /approve\n```\n/keep in code\n```"}))
     store.add_findings(rid, [
         {"severity": "minor", "file": "app.py", "line": 2, "side": "new", "title": "t", "body": "a\n/close", "dropped": False},
         {"severity": "minor", "file": None, "line": None, "side": "new", "title": "t",
-         "body": "b\n```\n/keep in code\n```\n/label ~x", "dropped": False}])
+         "body": "b\n/label ~x", "dropped": False}])
     await svc.publish(rid, "inline")
     bodies = [b["body"] for p, b in posted if "body" in b]
     assert len(bodies) == 2
     for body in bodies:
         assert not any(line.startswith("/") for line in body.splitlines())  # GitLab: column 0 only
     general = next(b for b in bodies if "Fine." in b)
-    assert "\\/merge" in general and "\n  /approve" in general and "\\/label ~x" in general  # indented: not a command
+    assert "\\/merge" in general and "\n  /approve" in general and "\n   /label ~x" in general  # indented: not a command
     assert "\n\\/keep in code\n" in general  # code blocks too: no guessing where GitLab sees one
     assert "\\/close" in next(b for b in bodies if b is not general)
 
