@@ -100,9 +100,12 @@ dialog label input, dialog label select, dialog label textarea { color: var(--te
   padding: 8px 14px; border-radius: 8px; z-index: 30; max-width: 80vw; }
 /* middle of the page, under the review panel; clicks go through, the list stays usable */
 #loading { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 8; pointer-events: none;
-  display: flex; align-items: center; gap: 14px; padding: 16px 22px; background: var(--panel); border: 1px solid var(--line);
-  border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.25); font-variant-numeric: tabular-nums; }
-#loading .spin { width: 22px; height: 22px; margin: 0; border-width: 3px; }
+  display: flex; align-items: center; gap: 20px; min-width: 380px; padding: 24px 32px; font-size: 15px; white-space: nowrap;
+  background: #3b5bdb; color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 14px; /* same blue in both themes: white text stays readable */
+  box-shadow: 0 0 0 6px rgba(59,91,219,.25), 0 16px 50px rgba(0,0,0,.5); font-variant-numeric: tabular-nums; }
+#loading b { font-size: 18px; }
+#loading .muted { color: #fff; }
+#loading .spin { width: 34px; height: 34px; margin: 0; border-width: 4px; flex: none; }
 #repos { display: flex; flex-direction: column; gap: 16px; }
 #empty { margin: 4px 0; }
 header { flex-wrap: wrap; gap: 10px; }
@@ -132,7 +135,6 @@ h2.project .muted { font-size: 12px; font-weight: 400; }
 @keyframes pulse { 50% { opacity: .55; } }
 .spin { display: inline-block; width: 9px; height: 9px; margin-right: 6px; border: 2px solid rgba(255,255,255,.4);
   border-top-color: #fff; border-radius: 50%; animation: spin .8s linear infinite; vertical-align: -1px; }
-#loading .spin { border-color: var(--line); border-top-color: var(--accent); }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* same column grid in every repo card */
