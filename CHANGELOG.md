@@ -8,6 +8,8 @@ Initial public release.
 
 - Dashboard of GitLab MRs where you are a reviewer, grouped by project and repository, with status, approvals,
   conflicts and recently merged MRs
+- Per repository: only the MRs where you are a reviewer (default), or every open MR, the others in their own
+  “Not a reviewer” section that folds and that “Review all” skips
 - Review modes: full, follow-up (interdiff since your last comment), replies to your threads, no-changes
 - Claude Code and Codex agents, chosen per MR; parallel runs with a configurable limit
 - Review method per agent: built-in prompt or a skill, per repository and per MR

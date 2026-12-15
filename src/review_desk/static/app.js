@@ -156,9 +156,10 @@ function repoCard({ repo, mrs, has_token, refreshing, refreshed_at, refresh_erro
   const key = `repo:${repo.id}`;
   const shown = mrs.filter(mergedVisible);
   const open = shown.filter((m) => m.mode !== "merged");
-  const todo = open.filter((m) => ["full", "follow-up", "replies"].includes(m.mode) && !m.draft).length;
+  const mine = open.filter(isMine), others = open.filter((m) => !isMine(m)); // others: only with "all MRs" on
+  const todo = mine.filter((m) => ["full", "follow-up", "replies"].includes(m.mode) && !m.draft).length;
   const running = open.filter((m) => m.review && ["queued", "running"].includes(m.review.status)).length;
-  const summary = [`${open.length} open`, todo && `${todo} to review`, running && `${running} reviewing`]
+  const summary = [`${mine.length} open`, todo && `${todo} to review`, running && `${running} reviewing`, others.length && `${others.length} other${others.length > 1 ? "s" : ""}`]
     .filter(Boolean).join(" · ");
   return `<section class="repo ${collapsed.has(key) ? "collapsed" : ""}">
     <div class="repo-head" data-collapse="${key}">
@@ -171,15 +172,15 @@ function repoCard({ repo, mrs, has_token, refreshing, refreshed_at, refresh_erro
       <span class="grow"></span>
       ${repoDefaults(repo)}
       <button class="small" data-refresh="${repo.id}" ${refreshing ? "disabled" : ""}>${refreshing ? "refreshing…" : "Refresh"}</button>
-      <button class="small" data-pending="${repo.id}" title="Review every MR here that has no up-to-date review">Review all</button>
+      <button class="small" data-pending="${repo.id}" title="Review every MR here that has no up-to-date review${others.length ? " (only where you are a reviewer)" : ""}">Review all</button>
       <button class="small icon" data-edit="${repo.id}" title="Repository settings" aria-label="Repository settings">⚙</button>
     </div>
     <div class="repo-body">
     ${shown.length ? `<div class="scroll"><table class="mrs">
       <colgroup><col><col class="c-author"><col class="c-date"><col class="c-status"><col class="c-flags"><col class="c-appr"><col class="c-verdict"><col class="c-comments"><col class="c-actions"></colgroup>
       <tr><th>Merge request</th><th>Author</th><th title="Created; for a merged MR, the day it was merged">Date</th><th>Status</th><th class="flags" title="Merge conflicts or a needed rebase, and the pipeline of the current commit">Checks</th><th>Approved</th><th>AI Verdict</th><th>AI Comments</th><th></th></tr>
-      ${sortMrs(shown).map((m) => row(repo, m)).join("")}
-    </table></div>` : '<p class="muted" style="padding:0 14px">No MRs where you are a reviewer (or the list has not been refreshed yet).</p>'}
+      ${tableRows(repo, mine, others, shown.filter((m) => m.mode === "merged"))}
+    </table></div>` : `<p class="muted" style="padding:0 14px">No ${repo.all_mrs ? "open MRs" : "MRs where you are a reviewer"} (or the list has not been refreshed yet).</p>`}
     </div>
   </section>`;
 }
@@ -220,9 +221,20 @@ function markLongTitles() {
 window.addEventListener("resize", markLongTitles);
 document.addEventListener("scroll", (e) => { if (e.target.classList?.contains("mr-title")) markLongTitles(); }, true);
 
-// open MRs first (as GitLab listed them), then merged ones, newest merge first
-const sortMrs = (mrs) => [...mrs.filter((m) => m.mode !== "merged"),
-  ...mrs.filter((m) => m.mode === "merged").sort((a, b) => b.merged_at.localeCompare(a.merged_at))];
+const isMine = (m) => m.reviewer !== false; // rows stored before this mark existed: only my reviews were listed then
+
+// my open MRs (as GitLab listed them), then those where I'm not a reviewer in a section that folds, then merged ones,
+// newest merge first. Merged get a heading only below that section, so they don't read as part of it
+function tableRows(repo, mine, others, merged) {
+  const rows = (mrs) => mrs.map((m) => row(repo, m)).join("");
+  const sorted = [...merged].sort((a, b) => b.merged_at.localeCompare(a.merged_at));
+  if (!others.length) return rows(mine) + rows(sorted);
+  const key = `others:${repo.id}`, folded = collapsed.has(key);
+  return rows(mine)
+    + `<tr class="section ${folded ? "folded" : ""}" data-collapse="${key}"><td colspan="9"><span class="chev">▾</span> Not a reviewer <span class="muted">(${others.length})</span></td></tr>`
+    + (folded ? "" : rows(others))
+    + (sorted.length ? `<tr class="section"><td colspan="9">Merged <span class="muted">(${sorted.length})</span></td></tr>${rows(sorted)}` : "");
+}
 
 const day = (iso) => iso ? `<span class="muted" title="${esc(new Date(iso).toLocaleString())}">${esc(new Date(iso).toLocaleDateString())}</span>` : '<span class="muted">—</span>';
 
@@ -431,7 +443,8 @@ const reviewPending = (repoId = null) => guard(async () => {
     for (const m of mrs) {
       const fresh = m.review && m.review.status !== "failed" && !m.review.stale;
       // drafts only by hand: after a manual review a draft's stored mode can be "full" too, so check the flag
-      if (["full", "follow-up", "replies"].includes(m.mode) && !m.draft && !fresh) todo.push([repo.id, m.iid]);
+      // and where I'm not a reviewer too: "Review all" must not start agents on a whole project
+      if (isMine(m) && ["full", "follow-up", "replies"].includes(m.mode) && !m.draft && !fresh) todo.push([repo.id, m.iid]);
     }
   if (!todo.length) return toast("Nothing to review: everything is up to date");
   if (!confirm(`Start reviews for ${todo.length} MR(s)? Up to ${data.concurrency} run in parallel, the rest are queued.`)) return;
@@ -448,6 +461,7 @@ function openRepoDialog(repo) {
   f.reset();
   $("#repoDialogTitle").textContent = repo ? `Repository: ${repo.name}` : "New repository";
   if (repo) for (const k of ["name", "project", "base_url", "path", "git_url", "backend", "instructions", "jira_url", "jira_email", "jira_keys"]) f.elements[k].value = repo[k] || "";
+  f.elements.reviewer_only.checked = !repo?.all_mrs;
   const hasJira = repo && data.repos.find((r) => r.repo.id === repo.id)?.has_jira_token;
   f.elements.jira_token.placeholder = hasJira ? "saved: leave empty to keep it" : repo?.jira_url ? "not set yet" : "";
   const fillSkills = () => {
@@ -476,6 +490,8 @@ $("#cancelRepo").onclick = () => $("#repoDialog").close();
 $("#repoForm").onsubmit = (e) => {
   e.preventDefault();
   const body = Object.fromEntries(new FormData(e.target));
+  delete body.reviewer_only;
+  body.all_mrs = !e.target.elements.reviewer_only.checked;
   if (!body.token) delete body.token;
   if (!body.jira_token) delete body.jira_token;
   for (const field of Object.values(SKILL_FIELD)) {
@@ -483,11 +499,11 @@ $("#repoForm").onsubmit = (e) => {
     delete body[`${field}_custom`];
   }
   guard(async () => {
-    if (editingRepo) await api("PUT", `/api/repos/${editingRepo.id}`, body);
-    else {
-      const { id } = await api("POST", "/api/repos", body);
-      api("POST", `/api/repos/${id}/refresh`).then(load).catch((err) => toast("Refresh: " + err.message, 7000));
-    }
+    const refresh = (id) => api("POST", `/api/repos/${id}/refresh`).then(load).catch((err) => toast("Refresh: " + err.message, 7000));
+    if (editingRepo) {
+      await api("PUT", `/api/repos/${editingRepo.id}`, body);
+      if (!!editingRepo.all_mrs !== body.all_mrs) refresh(editingRepo.id); // another list of MRs: read it now
+    } else refresh((await api("POST", "/api/repos", body)).id);
     $("#repoDialog").close();
     await load();
   });

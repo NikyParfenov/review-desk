@@ -49,7 +49,8 @@ def env(tmp_path, monkeypatch):
     (work / "app.py").write_text("def f():\n    return 3\n")
     sh(work, "git", "commit", "-qam", "v2")
     head2 = sh(work, "git", "rev-parse", "HEAD")
-    sh(work, "git", "push", "-q", str(origin), f"{head1}:refs/heads/old", f"{head2}:refs/merge-requests/7/head")
+    sh(work, "git", "push", "-q", str(origin), f"{head1}:refs/heads/old", f"{head2}:refs/merge-requests/7/head",
+       f"{head2}:refs/merge-requests/9/head")
 
     posted, requested = [], []
     now = datetime.now(timezone.utc)
@@ -68,6 +69,7 @@ def env(tmp_path, monkeypatch):
           "author": {"username": "alice"}, "source_branch": "feat", "target_branch": "main", "sha": head2,
           "diff_refs": {"base_sha": base}, "changes_count": "1", "has_conflicts": True, "detailed_merge_status": "conflict", "description": "TICKET-1", "reviewers": [{"username": ME}],
           "updated_at": "2026-12-03T00:00:00Z"}
+    others_mr = {**mr, "iid": 9, "title": "Not mine", "reviewers": [{"username": "carol"}]}
     discussions = [{"id": "d1", "notes": [
         {"id": 1, "system": False, "author": {"username": ME}, "created_at": "2026-12-02T00:00:00Z", "body": "why 2?",
          "resolvable": True, "resolved": False, "position": {"new_path": "app.py", "new_line": 2}}]}]
@@ -85,11 +87,18 @@ def env(tmp_path, monkeypatch):
             if p == "user":
                 return httpx.Response(200, json={"username": ME})
             if p.endswith("/merge_requests"):
-                assert req.url.params["reviewer_username"] == ME
                 if req.url.params["state"] == "merged":
+                    assert req.url.params["reviewer_username"] == ME
                     assert req.url.params["updated_after"]  # only the window, never the whole history
                     return httpx.Response(200, json=merged)
-                return httpx.Response(200, json=[mr, {**mr, "iid": 8, "draft": True, "title": "WIP"}])
+                listed = [mr, {**mr, "iid": 8, "draft": True, "title": "WIP"}]
+                if "reviewer_username" not in req.url.params:  # all open MRs: !9 and !10 have another reviewer
+                    listed += [others_mr, {**others_mr, "iid": 10, "draft": True}]
+                else:
+                    assert req.url.params["reviewer_username"] == ME
+                return httpx.Response(200, json=listed)
+            if p.endswith("/merge_requests/9"):
+                return httpx.Response(200, json=others_mr)
             if p.endswith("/merge_requests/7"):
                 return httpx.Response(200, json=mr)
             if p.endswith("/versions"):
@@ -132,7 +141,7 @@ def env(tmp_path, monkeypatch):
     repo_id = store.add_repo({"name": "x", "base_url": "https://gl", "path": "grp/x", "git_url": str(origin),
                               "backend": "claude"})
     return {"svc": svc, "store": store, "repo_id": repo_id, "posted": posted, "discussions": discussions, "requested": requested, "head2": head2, "head1": head1,
-            "base": base, "mr": mr, "jira": jira, "pipelines": pipelines}
+            "base": base, "mr": mr, "others_mr": others_mr, "jira": jira, "pipelines": pipelines}
 
 
 async def test_refresh_detects_follow_up(env):
@@ -540,6 +549,7 @@ async def test_repo_skill_is_saved_and_old_databases_get_the_column(env, tmp_pat
     db.close()
     migrated = Store(old).repos()[0]
     assert migrated["skill"] == "" and migrated["codex_skill"] == ""
+    assert migrated["all_mrs"] == 0  # only my reviews, as before
     assert (migrated["jira_url"], migrated["jira_email"], migrated["jira_keys"]) == ("", "", "")
 
 
@@ -1635,3 +1645,54 @@ async def test_row_lists_threads_fixed_but_not_resolved(env):
     assert [t["status"] for t in row["fixed_threads"]] == ["fixed"]
     assert row["fixed_threads"][0]["comment"] == "Done in v2."
     assert [t["status"] for t in row["open_threads"]] == ["not_addressed"]
+
+
+# ---------- all MRs of a repo, not only where I am a reviewer ----------
+
+async def test_only_my_reviews_are_listed_by_default(env):
+    states = {s["iid"]: s for s in await env["svc"].refresh_repo(env["repo_id"])}
+    assert set(states) == {7, 8, 5}
+    assert states[7]["reviewer"] and states[8]["reviewer"]
+
+
+async def test_all_mrs_marks_those_where_i_am_not_a_reviewer(env):
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    store.update_repo(rid, {"all_mrs": 1})
+    states = {s["iid"]: s for s in await svc.refresh_repo(rid)}
+    assert set(states) == {7, 8, 9, 10, 5}  # merged ones stay those I review
+    assert [states[i]["reviewer"] for i in (7, 8, 9, 10)] == [True, True, False, False]
+    assert states[9]["mode"] == "follow-up"  # read in full: it can be reviewed and commented on
+    rows = {m["iid"]: m for m in svc.overview()[0]["mrs"]}
+    assert rows[9]["reviewer"] is False
+
+
+async def test_becoming_a_reviewer_shows_on_a_quick_refresh(env):
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    store.update_repo(rid, {"all_mrs": 1})
+    await svc.refresh_repo(rid)
+    env["others_mr"]["reviewers"] = [{"username": ME}]  # the rest of the MR is unchanged: its stored state is reused
+    await svc.refresh_repo(rid, quick=True)
+    assert store.mr(rid, 9)["reviewer"] is True
+
+
+async def test_rereading_one_mr_keeps_the_reviewer_mark(env):
+    svc, store, rid = env["svc"], env["store"], env["repo_id"]
+    store.update_repo(rid, {"all_mrs": 1})
+    await svc.refresh_repo(rid)
+    await svc.approve(rid, 9)
+    assert store.mr(rid, 9)["reviewer"] is False
+
+
+async def test_all_mrs_setting_is_saved_and_off_by_default(env):
+    from review_desk.app import create_app
+    app = create_app(env["svc"])
+    app.state.svc = env["svc"]
+    body = {"name": "x", "base_url": "https://gl", "path": "grp/x"}
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://127.0.0.1:8765") as c:
+        url = f"/api/repos/{env['repo_id']}"
+        repo = lambda: env["store"].repo(env["repo_id"])
+        assert not repo()["all_mrs"]
+        assert (await c.put(url, json={**body, "all_mrs": True})).status_code == 200
+        assert repo()["all_mrs"]
+        assert (await c.put(url, json={**body, "all_mrs": False})).status_code == 200
+        assert not repo()["all_mrs"]

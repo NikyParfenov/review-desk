@@ -17,7 +17,7 @@ from .tickets import lookup_tickets
 from .agents.schema import SEVERITIES
 from .gitcache import GitCache, line_position
 from .providers.gitlab import GitLab
-from .state import mr_state
+from .state import is_reviewer, mr_state
 from .store import Store
 
 SEV_LABEL = {"critical": "🔴 **Critical**", "important": "🟠 **Important**", "minor": "🟡 **Minor**"}
@@ -222,7 +222,7 @@ class Service:
             async with self.provider(repo) as gl:
                 me = await gl.me()
                 git = self.git(repo, gl)
-                listed = await gl.review_mrs(me)
+                listed = await gl.open_mrs(None if repo.get("all_mrs") else me)
                 known = {m["iid"]: m for m in self.store.mrs(repo_id)}
                 lim = asyncio.Semaphore(4)
 
@@ -237,6 +237,7 @@ class Service:
                     state = await _one(m)
                     async with lim:
                         state["pipeline"] = await self._pipeline(gl, m["iid"], m.get("sha"))
+                    state["reviewer"] = not repo.get("all_mrs") or is_reviewer(m, me)
                     return state
 
                 async def _one(m):

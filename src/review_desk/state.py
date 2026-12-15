@@ -44,6 +44,11 @@ def build_threads(discussions: list[dict], me: str):
     return threads, my_last
 
 
+def is_reviewer(mr: dict, me: str) -> bool:
+    """Am I a reviewer of this MR (from a list or a single read)? Shown apart in the table when not."""
+    return any(u["username"] == me for u in mr.get("reviewers") or [])
+
+
 def version_at(versions: list[dict], when: str | None) -> dict | None:
     """The newest MR version that existed at `when` (versions are newest first)."""
     return next((v for v in versions if when and v["created_at"] <= when), None)
@@ -106,6 +111,7 @@ async def mr_state(gl: GitLab, git: GitCache, iid: int, me: str, with_context: b
         "title": mr["title"],
         "draft": mr.get("draft", False),
         "author": mr["author"]["username"],
+        "reviewer": is_reviewer(mr, me),
         "created_at": mr.get("created_at"),
         "has_conflicts": bool(mr.get("has_conflicts")),
         "merge_status": mr.get("detailed_merge_status"),  # mergeable, conflict, need_rebase, ci_must_pass, ...

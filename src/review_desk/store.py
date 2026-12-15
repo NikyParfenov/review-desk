@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS repos (
   jira_url TEXT NOT NULL DEFAULT '',     -- Jira Cloud site; '' = no ticket check. Token: Keychain jira:<site>:<email>
   jira_email TEXT NOT NULL DEFAULT '',
   jira_keys TEXT NOT NULL DEFAULT '',    -- "ABC, DEF": only these projects' keys count as tickets; '' = any
+  all_mrs INTEGER NOT NULL DEFAULT 0,    -- 1 = list every open MR, not only those where I am a reviewer
   created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS mrs (
@@ -67,7 +68,7 @@ CREATE TABLE IF NOT EXISTS findings (
 """
 
 REPO_FIELDS = ("name", "project", "provider", "base_url", "path", "git_url", "backend", "instructions", "skill",
-               "codex_skill", "jira_url", "jira_email", "jira_keys")
+               "codex_skill", "jira_url", "jira_email", "jira_keys", "all_mrs")
 FINDING_EDITABLE = ("severity", "body_en", "selected", "post_mode", "file", "line", "side")
 
 
@@ -83,6 +84,8 @@ class Store:
                                ("reviews", "verdict_url"), ("reviews", "resolve_choice")):
                 if col not in {r["name"] for r in self.db.execute(f"PRAGMA table_info({table})")}:
                     self.db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
+            if "all_mrs" not in {r["name"] for r in self.db.execute("PRAGMA table_info(repos)")}:
+                self.db.execute("ALTER TABLE repos ADD COLUMN all_mrs INTEGER NOT NULL DEFAULT 0")
             # a server restart kills running agent processes
             self.db.execute(
                 "UPDATE reviews SET status='failed', error='interrupted by restart', finished_at=? "

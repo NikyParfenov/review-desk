@@ -21,7 +21,8 @@ flowchart LR
 
 ## Review run
 
-1. Refresh: `GET /user`, MRs with `reviewer_username=me`; per MR `state.mr_state` computes `mode` (see
+1. Refresh: `GET /user`, MRs with `reviewer_username=me` (repo setting `all_mrs`: every open MR, without that filter;
+   each row's `reviewer` says whether I am one, from the MR's `reviewers`); per MR `state.mr_state` computes `mode` (see
    [Glossary](glossary.md)), fetching MR refs into the cache clone. Drafts are listed, not computed.
    MRs merged in the last 14 days (`MERGED_WINDOW`) get light read-only rows: one `/approvals` call each, no
    git fetch, versions or discussions. The UI shows the last `merged_days` (3/5/7/14/30, default 5, switch in the header; 30 reads 30 days from GitLab) of them.

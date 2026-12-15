@@ -37,6 +37,7 @@ class RepoIn(BaseModel):
     jira_url: str = ""
     jira_email: str = ""
     jira_keys: str = ""
+    all_mrs: bool = False  # list every open MR, not only those where I am a reviewer
     token: str | None = None  # stored in keychain, never in the DB
     jira_token: str | None = None  # same: Keychain only
 

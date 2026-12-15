@@ -55,6 +55,8 @@
     <label>GitLab URL <input name="base_url" required placeholder="https://gitlab.example.com"></label>
     <label>Project path <input name="path" required placeholder="group/backend"></label>
     <label>Git clone URL (empty = https with the token) <input name="git_url" placeholder="git@gitlab.example.com:group/backend.git"></label>
+    <label class="check"><input type="checkbox" name="reviewer_only"> Only MRs where I'm a reviewer</label>
+    <div class="hint">Off: every open MR of the project is listed. Those where you are not a reviewer get their own section, and “Review all” skips them. In a project with many open MRs a refresh takes longer.</div>
     <label>Default agent
       <select name="backend"><option value="">from settings</option><option value="claude">Claude Code</option><option value="codex">Codex</option></select>
     </label>

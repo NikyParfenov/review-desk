@@ -131,6 +131,9 @@ h2.project .muted { font-size: 12px; font-weight: 400; }
 
 /* same column grid in every repo card */
 table.mrs { table-layout: fixed; min-width: 1335px; }
+table.mrs tr.section td { font-size: 12px; font-weight: 500; padding: 5px 10px; background: var(--bg); }
+table.mrs tr.section[data-collapse] { cursor: pointer; }
+table.mrs tr.folded .chev { transform: rotate(-90deg); }
 td.actions .act { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
 td.actions select, td.actions button { flex: none; }
 td.actions select.skill { flex: 0 1 120px; min-width: 0; text-overflow: ellipsis; }
