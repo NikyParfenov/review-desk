@@ -7,7 +7,7 @@ Initial public release.
 ### Added
 
 - Dashboard of GitLab MRs where you are a reviewer, grouped by project and repository, with status, approvals,
-  conflicts and recently merged MRs
+  conflicts and recently merged MRs (in a section that folds)
 - Per repository: only the MRs where you are a reviewer (default), or every open MR, the others in their own
   “Not a reviewer” section that folds and that “Review all” skips; switched in the repo header or settings
 - Review modes: full, follow-up (interdiff since your last comment), replies to your threads, no-changes

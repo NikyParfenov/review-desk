@@ -225,17 +225,18 @@ document.addEventListener("scroll", (e) => { if (e.target.classList?.contains("m
 
 const isMine = (m) => m.reviewer !== false; // rows stored before this mark existed: only my reviews were listed then
 
-// my open MRs (as GitLab listed them), then those where I'm not a reviewer in a section that folds, then merged ones,
-// newest merge first. Merged get a heading only below that section, so they don't read as part of it
+// my open MRs (as GitLab listed them), then two sections that fold: those where I'm not a reviewer, and merged ones,
+// newest merge first
 function tableRows(repo, mine, others, merged) {
   const rows = (mrs) => mrs.map((m) => row(repo, m)).join("");
-  const sorted = [...merged].sort((a, b) => b.merged_at.localeCompare(a.merged_at));
-  if (!others.length) return rows(mine) + rows(sorted);
-  const key = `others:${repo.id}`, folded = collapsed.has(key);
-  return rows(mine)
-    + `<tr class="section ${folded ? "folded" : ""}" data-collapse="${key}"><td colspan="9"><span class="chev">▾</span> Not a reviewer <span class="muted">(${others.length})</span></td></tr>`
-    + (folded ? "" : rows(others))
-    + (sorted.length ? `<tr class="section"><td colspan="9">Merged <span class="muted">(${sorted.length})</span></td></tr>${rows(sorted)}` : "");
+  const section = (id, title, mrs) => {
+    if (!mrs.length) return "";
+    const key = `${id}:${repo.id}`, folded = collapsed.has(key);
+    return `<tr class="section ${folded ? "folded" : ""}" data-collapse="${key}"><td colspan="9"><span class="chev">▾</span> ${title} <span class="muted">(${mrs.length})</span></td></tr>`
+      + (folded ? "" : rows(mrs));
+  };
+  return rows(mine) + section("others", "Not a reviewer", others)
+    + section("merged", "Merged", [...merged].sort((a, b) => b.merged_at.localeCompare(a.merged_at)));
 }
 
 const day = (iso) => iso ? `<span class="muted" title="${esc(new Date(iso).toLocaleString())}">${esc(new Date(iso).toLocaleDateString())}</span>` : '<span class="muted">—</span>';
