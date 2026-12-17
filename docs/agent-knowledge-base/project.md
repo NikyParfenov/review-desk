@@ -37,7 +37,7 @@ src/review_desk/
   gitcache.py     bare cache clone per repo, worktrees for agents
   providers/gitlab.py   the only GitLab client (reads + writes)
   agents/         prompt.py (prompt + context files), runner.py (claude/codex CLI), schema.py (output contract)
-  store.py        SQLite
+  store.py        SQLite; one connection shared by threads: rows are read under its lock (`_q`)
   keychain.py     tokens in OS keychain
   config.py       paths, ~/.review-desk/config.json
   static/         UI

@@ -92,19 +92,29 @@ class Store:
                 "WHERE status IN ('queued','running')", (time.time(),))
             self.db.commit()
 
-    def _q(self, sql, args=()):
+    def _q(self, sql, args=()) -> list[sqlite3.Row]:
+        """Run one statement and return its rows. They are read under the lock: threads share this connection, and a
+        cursor read outside it mixes with the same query running in another thread (wrong rows, IndexError)."""
+        with self.lock:
+            rows = self.db.execute(sql, args).fetchall()
+            self.db.commit()
+            return rows
+
+    def _one(self, sql, args=()) -> sqlite3.Row | None:
+        return next(iter(self._q(sql, args)), None)
+
+    def _insert(self, sql, args=()) -> int:
         with self.lock:
             cur = self.db.execute(sql, args)
             self.db.commit()
-            return cur
+            return int(cur.lastrowid or 0)
 
     # repos
     def add_repo(self, data: dict) -> int:
         cols = [f for f in REPO_FIELDS if f in data]
-        cur = self._q(
+        return self._insert(
             f"INSERT INTO repos ({', '.join(cols)}, created_at) VALUES ({', '.join('?' * len(cols))}, ?)",
             [data[c] for c in cols] + [time.time()])
-        return int(cur.lastrowid or 0)
 
     def update_repo(self, repo_id: int, data: dict):
         cols = [f for f in REPO_FIELDS if f in data]
@@ -120,7 +130,7 @@ class Store:
         return [dict(r) for r in self._q("SELECT * FROM repos ORDER BY project, name")]
 
     def repo(self, repo_id: int) -> dict | None:
-        r = self._q("SELECT * FROM repos WHERE id=?", (repo_id,)).fetchone()
+        r = self._one("SELECT * FROM repos WHERE id=?", (repo_id,))
         return dict(r) if r else None
 
     # cached MR state
@@ -138,7 +148,7 @@ class Store:
 
     def mrs_refreshed_at(self, repo_id: int) -> float | None:
         """When the repo's MR list was last written (survives restarts; None for a repo with no MRs yet)."""
-        r = self._q("SELECT MAX(updated_at) AS t FROM mrs WHERE repo_id=?", (repo_id,)).fetchone()
+        r = self._one("SELECT MAX(updated_at) AS t FROM mrs WHERE repo_id=?", (repo_id,))
         return r["t"] if r else None
 
     def mrs(self, repo_id: int) -> list[dict]:
@@ -146,15 +156,15 @@ class Store:
                 self._q("SELECT state FROM mrs WHERE repo_id=? ORDER BY iid DESC", (repo_id,))]
 
     def mr(self, repo_id: int, iid: int) -> dict | None:
-        r = self._q("SELECT state FROM mrs WHERE repo_id=? AND iid=?", (repo_id, iid)).fetchone()
+        r = self._one("SELECT state FROM mrs WHERE repo_id=? AND iid=?", (repo_id, iid))
         return json.loads(r["state"]) if r else None
 
     # reviews
     def add_review(self, repo_id, iid, head_sha, mode, backend, skill="") -> int:
-        return int(self._q(
+        return self._insert(
             "INSERT INTO reviews (repo_id, iid, head_sha, mode, backend, skill, status, created_at)"
             " VALUES (?,?,?,?,?,?,?,?)",
-            (repo_id, iid, head_sha, mode, backend, skill, "queued", time.time())).lastrowid or 0)
+            (repo_id, iid, head_sha, mode, backend, skill, "queued", time.time()))
 
     def set_review(self, review_id: int, **fields):
         if "result" in fields and not isinstance(fields["result"], (str, type(None))):
@@ -165,7 +175,7 @@ class Store:
                 [*fields.values(), review_id])
 
     def review(self, review_id: int) -> dict | None:
-        r = self._q("SELECT * FROM reviews WHERE id=?", (review_id,)).fetchone()
+        r = self._one("SELECT * FROM reviews WHERE id=?", (review_id,))
         return self._review_dict(r) if r else None
 
     def latest_reviews(self) -> dict[tuple[int, int], dict]:
@@ -173,8 +183,8 @@ class Store:
         return {(r["repo_id"], r["iid"]): self._review_dict(r) for r in rows}
 
     def latest_done_review(self, repo_id: int, iid: int) -> dict | None:
-        r = self._q("SELECT * FROM reviews WHERE repo_id=? AND iid=? AND status='done' ORDER BY id DESC LIMIT 1",
-                    (repo_id, iid)).fetchone()
+        r = self._one("SELECT * FROM reviews WHERE repo_id=? AND iid=? AND status='done' ORDER BY id DESC LIMIT 1",
+                    (repo_id, iid))
         return self._review_dict(r) if r else None
 
     def _review_dict(self, r) -> dict:
@@ -203,7 +213,7 @@ class Store:
         return [dict(r) for r in self._q(f"SELECT * FROM findings WHERE review_id=? ORDER BY {order}", (review_id,))]
 
     def finding(self, finding_id: int) -> dict | None:
-        r = self._q("SELECT * FROM findings WHERE id=?", (finding_id,)).fetchone()
+        r = self._one("SELECT * FROM findings WHERE id=?", (finding_id,))
         return dict(r) if r else None
 
     def update_finding(self, finding_id: int, data: dict):
