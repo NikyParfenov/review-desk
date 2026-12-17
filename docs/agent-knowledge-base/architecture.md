@@ -69,6 +69,7 @@ flowchart LR
    may consist of resolving alone. A merged MR has no publish bar, and `publish` refuses it.
    Approving from the dashboard reads the status again too: my approval counts as my last look (New → No changes;
    new commits after it → Updated). A quick refresh that sees my approval appear or go reads that MR in full.
+   Approve in the dashboard counts at once (`seen_at`): GitLab writes its approval note in a background job, often too late for the re-read.
    After posting, the MR's status is read again (New → No changes) without waiting for a Refresh. Posted ones are not reposted. Opening a
    review panel calls `sync-posted` (one discussions read): findings whose note no longer exists in GitLab lose
    `posted_url` and can be published again in either mode; a deleted verdict note clears `verdict_url` the same way.

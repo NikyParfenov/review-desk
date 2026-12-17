@@ -938,9 +938,9 @@ async def test_publish_refreshes_the_mr_status(env, monkeypatch):
     seen = []
     real = service_mod.mr_state
 
-    async def spy(gl, git, iid, me, with_context=False):
+    async def spy(gl, git, iid, me, **kw):
         seen.append(iid)
-        st = await real(gl, git, iid, me, with_context)
+        st = await real(gl, git, iid, me, **kw)
         return {**st, "mode": "no-changes"}
 
     monkeypatch.setattr(service_mod, "mr_state", spy)
@@ -1063,8 +1063,8 @@ async def test_undrafted_mr_leaves_draft_mode_after_publish(env, monkeypatch):
     store.set_review(review, status="done", result=json.dumps({"verdict": "approve", "summary": "S."}))
     real = service_mod.mr_state
 
-    async def undrafted(gl, git, iid, me, with_context=False):
-        return {**await real(gl, git, iid, me, with_context), "draft": False, "mode": "full"}
+    async def undrafted(gl, git, iid, me, **kw):
+        return {**await real(gl, git, iid, me, **kw), "draft": False, "mode": "full"}
 
     monkeypatch.setattr(service_mod, "mr_state", undrafted)
     await svc.publish(review, "single")
@@ -1419,6 +1419,21 @@ async def test_approve_from_the_dashboard_rereads_the_status(env):
     await svc.approve(env["repo_id"], 7)
     m = store.mr(env["repo_id"], 7)
     assert m["mode"] == "no-changes" and m["approved_by_me"]
+
+
+async def test_approve_counts_before_gitlab_writes_its_note(env, monkeypatch):
+    """GitLab writes the "approved" note in a background job: the status read right after Approve may not see it yet."""
+    svc, store, rid, discussions = env["svc"], env["store"], env["repo_id"], env["discussions"]
+    await svc.refresh_repo(rid)
+    assert store.mr(rid, 7)["mode"] == "follow-up"
+    real = service_mod.mr_state
+
+    async def too_early(*a, **kw):
+        discussions[:] = [d for d in discussions if d["id"] != "sys-approve"]
+        return await real(*a, **kw)
+    monkeypatch.setattr(service_mod, "mr_state", too_early)
+    await svc.approve(rid, 7)
+    assert store.mr(rid, 7)["mode"] == "no-changes"
 
 
 async def test_quick_refresh_rereads_an_mr_i_approved_in_gitlab(env):

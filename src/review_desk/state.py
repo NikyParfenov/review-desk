@@ -79,13 +79,16 @@ def decide_mode(my_last, changed_files, replies) -> str:
     return "no-changes"
 
 
-async def mr_state(gl: GitLab, git: GitCache, iid: int, me: str, with_context: bool = False) -> dict:
+async def mr_state(gl: GitLab, git: GitCache, iid: int, me: str, with_context: bool = False,
+                   seen_at: str | None = None) -> dict:
+    """seen_at: when I approved just now. GitLab writes the approval note in a background job, so it may be missing."""
     mr = await gl.mr(iid)
     versions = await gl.versions(iid)
     discussions = await gl.discussions(iid)
     approvals = await gl.approvals(iid)
 
     threads, my_last = build_threads(discussions, me)
+    my_last = max(filter(None, (my_last, seen_at)), default=None)
     v_at_me = version_at(versions, my_last)
     shas = [mr["sha"], (mr.get("diff_refs") or {}).get("base_sha")]
     if v_at_me:

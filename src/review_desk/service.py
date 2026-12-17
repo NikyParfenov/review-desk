@@ -565,14 +565,14 @@ class Service:
             await self._refresh_mr(repo, gl, review["iid"])
         return report
 
-    async def _refresh_mr(self, repo: dict, gl: GitLab, iid: int):
+    async def _refresh_mr(self, repo: dict, gl: GitLab, iid: int, seen_at: str | None = None):
         """Read one MR's status again (after posting: New -> No changes). Best effort: the comments are out already."""
         old = self.store.mr(repo["id"], iid)
         if old is None or old.get("mode") == "merged":
             return  # dropped by a refresh (closed, not my review): stays dropped; mr_state would reopen a merged row
         try:  # the comments are out already: a slow GitLab or git fetch must not hold the publish response
             async def read():
-                return await mr_state(gl, self.git(repo, gl), iid, await gl.me())
+                return await mr_state(gl, self.git(repo, gl), iid, await gl.me(), seen_at=seen_at)
 
             state = await asyncio.wait_for(read(), REFRESH_AFTER_PUBLISH_SEC)
         except Exception:
@@ -627,6 +627,7 @@ class Service:
                 await gl.unapprove(iid)
             else:
                 await gl.approve(iid, state.get("head_sha"))
+            seen_at = None if undo else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")  # as GitLab writes times
             me = await gl.me() if state else None
             if state:
                 by = [u for u in state.get("approved_by", []) if u != me]
@@ -634,7 +635,7 @@ class Service:
                 state["approved_by_me"] = not undo
                 self.store.put_mr(repo_id, state)
                 if state.get("mode") not in ("draft", "error"):
-                    await self._refresh_mr(repo, gl, iid)  # an approval is my last look: New -> No changes
+                    await self._refresh_mr(repo, gl, iid, seen_at)  # an approval is my last look: New -> No changes
 
     # overview for the UI
     def overview(self) -> list[dict]:
