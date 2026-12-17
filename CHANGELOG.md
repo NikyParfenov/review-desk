@@ -27,6 +27,7 @@ Initial public release.
 - "↩ N · ✓ N" next to the comment counts: your open threads still waiting for the author, and those the review found
   fixed that wait for you to resolve them, listed on hover
 - A Waiting verdict turns into Approve, Changes or No changes once you resolve the threads it waited on, or the MR is merged
+- Hover an MR title: the full title, the size of the change (files, + and − lines) and how the description starts
 - One Date column (created, or merged for merged MRs) and narrower columns: more room for MR titles
 - Line comments on unchanged lines post: GitLab needs both old and new line numbers there (it answered 400 "line_code can't be blank")
 - Agent CLIs found off PATH too: usual install folders and Claude bundled with the desktop app; `~` in `bin` works

@@ -312,13 +312,20 @@ function flagsCell(m) {
   return [merge, ci].filter(Boolean).join(" ");
 }
 
+// hover on a title: the title, the size of the MR (not known for drafts and merged ones), how the description starts
+function titleHint(m) {
+  const st = m.diff_stats;
+  const size = st && `${st.files} file${st.files === 1 ? "" : "s"} · +${st.additions} −${st.deletions}`;
+  return [[m.title, size].filter(Boolean).join("\n"), m.description_preview].filter(Boolean).join("\n\n");
+}
+
 function row(repo, m) {
   const running = m.review && ["queued", "running"].includes(m.review.status);
   const canReview = m.mode !== "error";
   const merged = m.mode === "merged";
   const err = m.mode === "error" ? ` title="${esc(m.error)}"` : "";
   return `<tr class="${m.draft ? "draft" : ""} ${merged ? "merged" : ""}">
-    <td class="mr" title="${esc(m.description_preview ? `${m.title}\n\n${m.description_preview}` : m.title)}"><div class="mr-title" data-mr="${repo.id}:${m.iid}"><a href="${esc(m.url)}" target="_blank">!${m.iid}</a> ${esc(m.title)}</div></td>
+    <td class="mr" title="${esc(titleHint(m))}"><div class="mr-title" data-mr="${repo.id}:${m.iid}"><a href="${esc(m.url)}" target="_blank">!${m.iid}</a> ${esc(m.title)}</div></td>
     <td>${esc(m.author)}</td>
     <td>${merged ? mergedDay(m) : day(m.created_at)}</td>
     <td><span class="badge b-${m.mode}"${err}>${MODE[m.mode] || m.mode}</span></td>
