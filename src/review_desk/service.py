@@ -1,6 +1,7 @@
 """Use cases behind the UI: refresh MR lists, run reviews (queued, N at a time), publish chosen comments, approve."""
 import asyncio
 import json
+import re
 import shutil
 import textwrap
 import time
@@ -32,6 +33,7 @@ MERGED_OPTIONS = (0, 3, 5, 7, 14, 30)  # 0 = don't show merged MRs
 MERGED_WINDOW = 14  # read this many days of merged MRs from GitLab; the UI filters down to the chosen N
 MAX_CONCURRENCY = 10
 MAX_RULES = 20_000  # characters of the common review rules
+MAX_SIGNATURE = 1000
 AUTO_REFRESH_OPTIONS = (0, 5, 15, 30)  # minutes; 0 = only by hand
 REFRESH_AFTER_PUBLISH_SEC = 20  # re-reading the MR's status after posting gives up after this
 
@@ -145,6 +147,12 @@ def general_note(findings: list[dict]) -> str:
     return "\n\n".join(parts)
 
 
+def signature_block(text: str) -> str:
+    """The signature as it stands under a comment. Two spaces keep its lines apart: Markdown joins them otherwise."""
+    text = re.sub(r"(?<=\S)[ \t]*\n(?=[ \t]*\S)", "  \n", text.strip())
+    return f"---\n\n{text}" if text else ""
+
+
 class Service:
     def __init__(self, store: Store, transport=None):
         self.store = store
@@ -209,6 +217,11 @@ class Service:
             if not isinstance(rules, str) or len(rules) > MAX_RULES:
                 raise ServiceError(f"review rules must be a text of up to {MAX_RULES} characters")
             clean["review_rules"] = rules.strip()
+        if "signature" in patch:
+            text = patch["signature"]
+            if not isinstance(text, str) or len(text) > MAX_SIGNATURE:
+                raise ServiceError(f"the signature must be a text of up to {MAX_SIGNATURE} characters")
+            clean["signature"] = text.strip()
         self.settings.update(clean)
         config.save_settings(clean)
         async with self.slots:  # a higher limit lets queued runs start right away
@@ -462,8 +475,11 @@ class Service:
         return VERDICT_LINE[res["verdict"]] + (f"\n\n{summary}" if summary else "")
 
     def _general_body(self, review_id: int, general: list[dict]) -> str:
-        """The general MR comment: the verdict header (until it is posted), then the findings not posted on a line."""
-        return "\n\n".join(p for p in (self._verdict_header(review_id), general_note(general) if general else "") if p)
+        """The general MR comment: the verdict header (until it is posted), then the findings not posted on a line,
+        then the user's signature. Nothing to say = no comment, so no signature either."""
+        parts = [p for p in (self._verdict_header(review_id), general_note(general) if general else "") if p]
+        sign = signature_block(self.settings.get("signature") or "")
+        return "\n\n".join([*parts, sign] if parts and sign else parts)
 
     def _resolvable(self, review: dict, skipped: list | None = None) -> list[dict]:
         """Earlier threads I started that are still open in GitLab: ticked when the review found them fixed, offered
@@ -555,7 +571,8 @@ class Service:
                     self.store.update_finding(f["id"], {"post_error": str(e)})
                     report["inline"].append({"id": f["id"], "error": str(e)})
             body = general_override if general_override is not None else self._general_body(review_id, general)
-            if body.strip():
+            # a signature left alone (the text above it was deleted in the dialog) is not a comment
+            if body.strip() not in ("", signature_block(self.settings.get("signature") or "")):
                 thread = thread_by_default(general) if as_thread is None else as_thread
                 url = await (gl.post_thread if thread else gl.post_note)(review["iid"], body)
                 for f in general:

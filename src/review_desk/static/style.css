@@ -86,10 +86,18 @@ dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--p
 dialog::backdrop { background: rgba(0,0,0,.35); }
 dialog label { display: flex; flex-direction: column; gap: 3px; margin-bottom: 10px; font-size: 13px; color: var(--muted); }
 dialog label input, dialog label select, dialog label textarea { color: var(--text); }
-#publishDialog, #promptDialog, #rulesDialog { width: min(820px, 96vw); }
-#rulesText { flex: none; margin: 10px 0; box-sizing: border-box; }
+#publishDialog, #promptDialog, #settingsDialog { width: min(820px, 96vw); }
+#rulesText, #signatureText { flex: none; margin: 10px 0; }
+/* pinned near the top, not centred: the tabs stay under the pointer when their contents differ in height */
+#settingsDialog { margin-top: 20px; }
+#settingsDialog > * { flex: none; }
+#settingsDialog > section { flex: 0 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+#set-general select { align-self: flex-start; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--muted); padding: 6px 12px; }
+.tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
 #builtInRules { max-height: 300px; min-height: 90px; }
-#promptDialog[open], #rulesDialog[open] { display: flex; flex-direction: column; max-height: calc(100vh - 40px); box-sizing: border-box; }
+#promptDialog[open], #settingsDialog[open] { display: flex; flex-direction: column; max-height: calc(100vh - 40px); box-sizing: border-box; }
 .prompt-text { flex: 0 1 auto; min-height: 0; overflow: auto; margin: 10px 0; padding: 10px 12px; background: var(--bg);
   border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 ui-monospace, Menlo, monospace; }
 button.link { border: 0; padding: 0; background: none; color: var(--accent); }

@@ -25,8 +25,8 @@ flowchart LR
    each row's `reviewer` says whether I am one, from the MR's `reviewers`); per MR `state.mr_state` computes `mode` (see
    [Glossary](glossary.md)), fetching MR refs into the cache clone. Drafts are listed, not computed.
    MRs merged in the last 14 days (`MERGED_WINDOW`) get light read-only rows: one `/approvals` call each, no
-   git fetch, versions or discussions. The UI shows the last `merged_days` (3/5/7/14/30, default 5, switch in the header; 30 reads 30 days from GitLab) of them.
-   Auto-refresh (`auto_refresh_min`: off/5/15/30, default 15, switch in the header): a visible dashboard tab pings
+   git fetch, versions or discussions. The UI shows the last `merged_days` (3/5/7/14/30, default 5, switch in Settings; 30 reads 30 days from GitLab) of them.
+   Auto-refresh (`auto_refresh_min`: off/5/15/30, default 15, switch in Settings): a visible dashboard tab pings
    `POST /api/refresh-auto` once a minute; `Service.auto_refresh` starts a background `refresh_repo(quick=True)` for
    each repo with a token whose last refresh is older than the interval (several tabs don't multiply calls). Quick:
    an open MR whose `updated_at` and head SHA match the stored `gl_updated_at` / `head_sha` keeps its state and only
@@ -41,7 +41,7 @@ flowchart LR
    pipeline, `ref` exactly `refs/merge-requests/<iid>/merge`), else none. Re-reading one MR (review start, Publish, Approve) keeps the
    stored pipeline while the head is the same (`keep_pipeline`).
 2. Review click → `reviews` row `queued` → asyncio task waits for a slot (`Service.slot`,
-   limit `concurrency`, changeable at runtime from the header).
+   limit `concurrency`, changeable at runtime in Settings).
 3. Recompute state, `no-changes` ends here without an agent. Otherwise: detached worktree at head in
    `~/.review-desk/runs/<id>/code`, context in `.review-desk/` (mr.json, diff.patch, interdiff.patch, replies.json).
    With Jira set on the repo: ticket keys from source branch, title and commit subjects (`git log base..head`), up to
@@ -87,7 +87,7 @@ flowchart LR
 | Jira | none: Review Desk fetches tickets, the agent reads `tickets.json` (ticket text is data, not instructions) | same |
 | Plugins | all off via `enabledPlugins` in the run's `--settings`, except `claude.review_plugins` and the review skill's plugin | n/a |
 | Method | built-in prompt, or a Claude skill picked per MR (default: repo `skill`): "invoke skill X (Skill tool)" | built-in, or a Codex skill (`~/.codex/skills`, `~/.agents/skills`; default: repo `codex_skill`): "use skill X ($X)"; use not detected |
-| Rules | common `review_rules` (config.json, header dialog), then repo `instructions`; last in the prompt (`rules_section`) | same |
+| Rules | common `review_rules` (config.json, Settings dialog), then repo `instructions`; last in the prompt (`rules_section`) | same |
 
 Verified by a live run: Write, `curl`, `glab` denied; `git show`, Read allowed.
 

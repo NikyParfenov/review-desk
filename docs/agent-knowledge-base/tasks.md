@@ -19,7 +19,7 @@ What is done, what is next, known debt.
 |---|---|
 | Show GitLab threads in the panel | threads are already in `mr_state`; only open thread ids are shown now |
 | GitHub provider | same interface as `providers/gitlab.py` |
-| Settings editor in UI | header has parallel agents, merged days, auto-refresh and common review rules; the rest is `~/.review-desk/config.json` |
+| Settings editor in UI | Settings has parallel agents, merged days, auto-refresh, common review rules and signature; the rest is `~/.review-desk/config.json` |
 | Docker / compose (postponed) | agreed: Claude via `claude setup-token` → `CLAUDE_CODE_OAUTH_TOKEN` in .env; Codex `~/.codex/auth.json` mounted; GitLab tokens in a 0600 file, agents as a separate unix user; host `~/.claude/{plugins,skills,settings.json}` mounted ro at the same absolute path (install records hold host paths); git over https only; Claude sandbox needs bubblewrap+socat and `enableWeakerNestedSandbox` |
 | Streaming agent progress | Claude already runs in `stream-json` (activity log); show it live; Codex `exec --json` |
 

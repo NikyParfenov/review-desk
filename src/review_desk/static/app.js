@@ -208,9 +208,6 @@ function render() {
   if (data.running) parts.push(`agents running: ${data.running}`);
   if (data.queued) parts.push(`queued: ${data.queued}`);
   $("#runinfo").textContent = parts.join(" · ");
-  if ($("#concurrency")) $("#concurrency").value = data.concurrency;
-  if ($("#mergedDays")) $("#mergedDays").value = data.merged_days;
-  if ($("#autoRefresh")) $("#autoRefresh").value = data.auto_refresh_min;
   $("#empty").classList.toggle("hidden", data.repos.length > 0);
   const groups = new Map();
   for (const r of data.repos) {
@@ -457,15 +454,6 @@ document.addEventListener("click", (e) => {
   }
 });
 
-const setSetting = (patch) => guard(async () => { await api("PATCH", "/api/settings", patch); await load(); });
-if ($("#concurrency")) $("#concurrency").onchange = (e) => setSetting({ concurrency: +e.target.value });
-if ($("#mergedDays")) $("#mergedDays").onchange = (e) => setSetting({ merged_days: +e.target.value });
-if ($("#autoRefresh")) $("#autoRefresh").onchange = (e) => guard(async () => {
-  await api("PATCH", "/api/settings", { auto_refresh_min: +e.target.value });
-  await load();
-  autoRefresh(true);
-});
-
 // auto-refresh: only while this tab is visible. The server decides which repos are due (their own interval) and
 // refreshes them in the background, so several open tabs don't multiply GitLab calls.
 async function autoRefresh(show = false) {
@@ -503,19 +491,46 @@ const reviewPending = (repoId = null) => guard(async () => {
 });
 $("#reviewPending").onclick = () => reviewPending();
 
-// ---------- common review rules ----------
-$("#editRules").onclick = () => guard(async () => {
-  $("#builtInRules").textContent = (await api("GET", "/api/built-in-rules")).text;
-  $("#rulesText").value = data.review_rules || "";
-  $("#rulesDialog").showModal();
-  $("#rulesText").focus();
+// ---------- settings for all repositories ----------
+const SETTINGS = { concurrency: "#concurrency", merged_days: "#mergedDays", auto_refresh_min: "#autoRefresh",
+  review_rules: "#rulesText", signature: "#signatureText" };
+const TABS = [...document.querySelectorAll("#settingsDialog [role=tab]")];
+let opened = {}; // the fields as the dialog opened: only what was changed is saved
+const settingValues = () => Object.fromEntries(Object.entries(SETTINGS).map(([k, sel]) => [k, $(sel).value]));
+function showTab(tab) {
+  for (const t of TABS) {
+    t.setAttribute("aria-selected", t === tab);
+    t.tabIndex = t === tab ? 0 : -1;
+    $("#" + t.getAttribute("aria-controls")).classList.toggle("hidden", t !== tab);
+  }
+}
+TABS.forEach((t, i) => {
+  t.onclick = () => showTab(t);
+  t.onkeydown = (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    const next = TABS[(i + step + TABS.length) % TABS.length];
+    showTab(next);
+    next.focus();
+  };
 });
-$("#cancelRules").onclick = () => $("#rulesDialog").close();
-$("#saveRules").onclick = () => guard(async () => {
-  await api("PATCH", "/api/settings", { review_rules: $("#rulesText").value });
-  $("#rulesDialog").close();
-  toast("Saved: applies to new reviews");
+$("#openSettings").onclick = () => guard(async () => {
+  $("#builtInRules").textContent = (await api("GET", "/api/built-in-rules")).text;
+  for (const [k, sel] of Object.entries(SETTINGS)) $(sel).value = data[k] ?? "";
+  opened = settingValues();
+  showTab(TABS[0]);
+  $("#settingsDialog").showModal();
+});
+$("#cancelSettings").onclick = () => $("#settingsDialog").close();
+$("#saveSettings").onclick = () => guard(async () => {
+  const patch = Object.fromEntries(Object.entries(settingValues()).filter(([k, v]) => v !== opened[k])
+    .map(([k, v]) => [k, $(SETTINGS[k]).matches("select") ? +v : v]));
+  if (Object.keys(patch).length) await api("PATCH", "/api/settings", patch);
+  $("#settingsDialog").close();
+  if (!Object.keys(patch).length) return;
+  toast("review_rules" in patch ? "Saved: the rules apply to new reviews" : "Saved");
   await load();
+  if ("auto_refresh_min" in patch) autoRefresh(true);
 });
 
 // ---------- repo dialog ----------

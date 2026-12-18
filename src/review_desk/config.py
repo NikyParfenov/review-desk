@@ -21,8 +21,10 @@ DEFAULTS = {
     # Only MRs that changed since the last read are read in full; reviews are never started by it.
     "auto_refresh_min": 15,
     "default_backend": "claude",
-    # your own review rules, added to the prompt of every review (edited in the UI: Review rules)
+    # your own review rules, added to the prompt of every review (edited in the UI: Settings)
     "review_rules": "",
+    # closes every general comment you publish (edited in the UI: Settings); "" = none
+    "signature": "",
     "claude": {
         "bin": "claude",
         "model": None,

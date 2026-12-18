@@ -100,7 +100,7 @@ the architecture is judged. Your own go on top, in three places that work togeth
 
 | Where | Use it for | Example |
 |---|---|---|
-| **All repositories**: "Review rules" in the header, under the built-in rules | your habits in every project | "write comments in Russian" (English is the default), "don't report style" |
+| **All repositories**: ⚙ Settings → Review rules, under the built-in rules | your habits in every project | "write comments in Russian" (English is the default), "don't report style" |
 | **One repository**: ⚙ → "Review rules for this repo" | what is special about the project | "migrations need a rollback", "ignore `generated/`" |
 | **A skill**: picked in the MR row or the repo header | a whole review method: what to check and in which order | a security review, a quick review |
 
@@ -115,15 +115,16 @@ from the reviewed code: an MR must not steer its own review.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-rules-dark.png">
-  <img alt="Review rules dialog: the built-in rules, read-only, and your own rules below" src="docs/images/review-rules-light.png">
+  <img alt="Settings, the Review rules tab: the built-in rules, read-only, and your own rules below" src="docs/images/review-rules-light.png">
 </picture>
 
 ## Settings
 
-`~/.review-desk/config.json` (created on first run): `concurrency` (parallel agent runs, default 5; also in the header),
+`~/.review-desk/config.json` (created on first run): `concurrency` (parallel agent runs, default 5; also in ⚙ Settings),
 `auto_refresh_min` (re-read GitLab every 5 / 15 / 30 minutes while the dashboard tab is visible, default 15, 0 = off;
-also in the header; only changed MRs are read in full and no review is started), `run_timeout_sec`,
-`review_rules` (your common rules; edited with "Review rules" in the header, see [Review rules](#review-rules)),
+also in ⚙ Settings; only changed MRs are read in full and no review is started), `run_timeout_sec`,
+`review_rules` (your common rules; edited in ⚙ Settings, see [Review rules](#review-rules)),
+`signature` (closes every general comment, also in ⚙ Settings; shown before publishing, empty = none),
 `default_backend`, per-backend `model`, Claude `mcp_config` / `extra_allowed_tools` / `allowed_domains` /
 `review_plugins`, Codex `config_overrides`.
 
