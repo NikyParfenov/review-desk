@@ -25,6 +25,8 @@ DEFAULTS = {
     "review_rules": "",
     # closes every general comment you publish (edited in the UI: Settings); "" = none
     "signature": "",
+    # Line comments mode: also post the verdict and summary as a general comment. One message always has them
+    "verdict_with_lines": False,
     "claude": {
         "bin": "claude",
         "model": None,

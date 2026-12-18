@@ -48,8 +48,9 @@ verification stay one click away.
   <img alt="Findings with severity, file and line, editable text and a list of dropped findings" src="docs/images/review-findings-light.png">
 </picture>
 
-**Publish.** A preview of exactly what goes to GitLab: line comments, then one general comment that opens with the
-verdict, posted as a resolvable thread when it carries an important or critical finding. Each of your open threads
+**Publish.** A preview of exactly what goes to GitLab: line comments, or one message that opens with the verdict.
+With line comments the verdict is posted too if you switch it on in ⚙ Settings. The general comment is posted as a
+resolvable thread when it carries an important or critical finding. Each of your open threads
 from earlier rounds has its own Resolve tick under "My earlier comments" in the review (fixed and answered start
 ticked); publishing resolves the ticked ones in the same step. Merged MRs have nothing to publish.
 
@@ -125,6 +126,7 @@ from the reviewed code: an MR must not steer its own review.
 also in ⚙ Settings; only changed MRs are read in full and no review is started), `run_timeout_sec`,
 `review_rules` (your common rules; edited in ⚙ Settings, see [Review rules](#review-rules)),
 `signature` (closes every general comment, also in ⚙ Settings; shown before publishing, empty = none),
+`verdict_with_lines` (line comments also post the verdict and summary; off by default, also in ⚙ Settings),
 `default_backend`, per-backend `model`, Claude `mcp_config` / `extra_allowed_tools` / `allowed_domains` /
 `review_plugins`, Codex `config_overrides`.
 

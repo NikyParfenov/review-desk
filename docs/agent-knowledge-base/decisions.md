@@ -73,6 +73,9 @@ Reason: the user wanted exactly these two choices; per-finding routing and the v
 Consequences: `findings.post_mode` is a legacy column. A line comment GitLab rejects is retried by switching to
 "One message".
 
+Since then the verdict and summary came back to the general comment. Since 2026-12-18 "Line comments" posts them only
+with the setting `verdict_with_lines` (off by default); "One message" always does.
+
 ## Keychain accounts are per data folder
 
 Decision: the default `~/.review-desk` keeps the account `repo:<id>`; any other `REVIEW_DESK_HOME` uses

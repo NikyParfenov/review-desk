@@ -52,8 +52,8 @@ flowchart LR
    Verdict for full/follow-up is recomputed from live findings. Worktree removed; logs stay in the run dir.
 5. User edits / selects findings, picks one post mode for the review → preview → publish. "Line comments": findings
    with file+line become discussions positioned on the **reviewed** MR version (matched by head SHA), the rest go into
-   one general comment. "One message": all findings in one general comment, `file:line` as text. In both modes the
-   general comment opens with the verdict line (✅ Approve / ❌ Request changes) and the verdict summary, once per
+   one general comment. "One message": all findings in one general comment, `file:line` as text. The general
+   comment of "One message", and of "Line comments" when `verdict_with_lines` is on (off by default), opens with the verdict line (✅ Approve / ❌ Request changes) and the verdict summary, once per
    review: `reviews.verdict_url` remembers the note, so later publishes don't repeat it. A review with no findings can
    publish the verdict alone. The verdict follows edits: every severity or selection change recomputes it from the
    selected and already-posted findings (replies reviews keep the agent's; once posted it stays, matching the note).

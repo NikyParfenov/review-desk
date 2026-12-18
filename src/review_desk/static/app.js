@@ -493,10 +493,11 @@ $("#reviewPending").onclick = () => reviewPending();
 
 // ---------- settings for all repositories ----------
 const SETTINGS = { concurrency: "#concurrency", merged_days: "#mergedDays", auto_refresh_min: "#autoRefresh",
-  review_rules: "#rulesText", signature: "#signatureText" };
+  review_rules: "#rulesText", signature: "#signatureText", verdict_with_lines: "#verdictWithLines" };
 const TABS = [...document.querySelectorAll("#settingsDialog [role=tab]")];
 let opened = {}; // the fields as the dialog opened: only what was changed is saved
-const settingValues = () => Object.fromEntries(Object.entries(SETTINGS).map(([k, sel]) => [k, $(sel).value]));
+const settingValue = (el) => (el.type === "checkbox" ? el.checked : el.matches("select") ? +el.value : el.value);
+const settingValues = () => Object.fromEntries(Object.entries(SETTINGS).map(([k, sel]) => [k, settingValue($(sel))]));
 function showTab(tab) {
   for (const t of TABS) {
     t.setAttribute("aria-selected", t === tab);
@@ -516,20 +517,21 @@ TABS.forEach((t, i) => {
 });
 $("#openSettings").onclick = () => guard(async () => {
   $("#builtInRules").textContent = (await api("GET", "/api/built-in-rules")).text;
-  for (const [k, sel] of Object.entries(SETTINGS)) $(sel).value = data[k] ?? "";
+  for (const [k, sel] of Object.entries(SETTINGS))
+    if ($(sel).type === "checkbox") $(sel).checked = !!data[k]; else $(sel).value = data[k] ?? "";
   opened = settingValues();
   showTab(TABS[0]);
   $("#settingsDialog").showModal();
 });
 $("#cancelSettings").onclick = () => $("#settingsDialog").close();
 $("#saveSettings").onclick = () => guard(async () => {
-  const patch = Object.fromEntries(Object.entries(settingValues()).filter(([k, v]) => v !== opened[k])
-    .map(([k, v]) => [k, $(SETTINGS[k]).matches("select") ? +v : v]));
+  const patch = Object.fromEntries(Object.entries(settingValues()).filter(([k, v]) => v !== opened[k]));
   if (Object.keys(patch).length) await api("PATCH", "/api/settings", patch);
   $("#settingsDialog").close();
   if (!Object.keys(patch).length) return;
   toast("review_rules" in patch ? "Saved: the rules apply to new reviews" : "Saved");
   await load();
+  updateSelCount(); // an open review panel: does the verdict go with line comments
   if ("auto_refresh_min" in patch) autoRefresh(true);
 });
 
@@ -733,11 +735,13 @@ function updateSelCount() {
   if (!detail) return;
   const sel = detail.findings.filter((f) => f.selected && !f.posted_url);
   const inl = postMode === "inline" ? sel.filter((f) => f.file && f.line).length : 0;
-  const verdict = hasVerdict(detail.review) && !detail.review.verdict_url;
+  const unposted = hasVerdict(detail.review) && !detail.review.verdict_url;
+  const verdict = unposted && (postMode === "single" || data.verdict_with_lines);
   const res = resolvable().length;
   $("#previewBtn").disabled = !sel.length && !verdict && !res; // everything is posted already
   if (!sel.length) {
-    $("#selCount").textContent = verdict ? "verdict and summary only" : res ? `${res} earlier thread(s) to resolve` : "nothing new to post";
+    $("#selCount").textContent = verdict ? "verdict and summary only" : res ? `${res} earlier thread(s) to resolve` 
+      : unposted ? "nothing for line comments; “One message” posts the verdict" : "nothing new to post";
     return;
   }
   const v = verdict ? "verdict + " : "";

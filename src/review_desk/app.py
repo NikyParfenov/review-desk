@@ -127,6 +127,7 @@ def create_app(service: Service | None = None) -> FastAPI:
                 "backends": available_backends(s.settings),
                 "review_rules": s.settings.get("review_rules") or "",
                 "signature": s.settings.get("signature") or "",
+                "verdict_with_lines": bool(s.settings.get("verdict_with_lines")),
                 "running": s.active, "queued": len(s.tasks) - s.active, "config_path": str(config.CONFIG_PATH)}
 
     @app.post("/api/refresh-auto")

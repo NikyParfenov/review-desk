@@ -160,7 +160,7 @@ async def test_refresh_detects_follow_up(env):
 async def test_review_publish_and_approve(env, monkeypatch):
     svc, store, posted = env["svc"], env["store"], env["posted"]
     await svc.refresh_repo(env["repo_id"])
-    await svc.update_settings({"review_rules": "Be brief"})
+    await svc.update_settings({"review_rules": "Be brief", "verdict_with_lines": True})
     seen = {}
 
     async def fake_agent(backend, prompt, workdir, run_dir, settings, skill=""):
@@ -402,6 +402,8 @@ async def test_single_message_mode_posts_everything_in_one_comment(env):
     with pytest.raises(service_mod.ServiceError, match="mode"):
         svc.preview(rid, "both")
     assert svc.preview(rid, "single")["general"].startswith("❌ **Verdict: Request changes**\n\nThanks, mostly fine.\n\n🟠")
+    assert svc.preview(rid, "inline")["general"] == "🟡 **Minor**\n\n1. Whole MR."  # off by default
+    svc.settings["verdict_with_lines"] = True
     assert svc.preview(rid, "inline")["general"].startswith("❌ **Verdict: Request changes**\n\nThanks")
     report = await svc.publish(rid, "single")
     assert report["inline"] == [] and report["general"]
@@ -989,9 +991,24 @@ async def test_general_comment_thread_default_and_override(env):
     assert (await publish("minor", as_thread=True))[1] == ["discussions"]
 
 
-async def test_line_comments_mode_posts_the_verdict_even_without_lineless_findings(env):
-    """All findings on lines: the verdict and summary still go to the MR as one general comment, once."""
+async def test_line_comments_go_without_the_verdict_by_default(env):
+    """Only the line comments are posted; the verdict can still go out later, as One message."""
     svc, store, posted = env["svc"], env["store"], env["posted"]
+    rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
+    store.set_review(rid, status="done", result=json.dumps({"verdict": "approve", "summary": "Clean change."}))
+    store.add_findings(rid, [{"severity": "minor", "file": "app.py", "line": 2, "side": "new", "title": "t",
+                              "body": "Nit.", "dropped": False}])
+    assert svc.preview(rid, "inline")["general"] == ""
+    report = await svc.publish(rid, "inline")
+    assert len(report["inline"]) == 1 and report["general"] is None and not store.review(rid)["verdict_url"]
+    assert not [p for p, _ in posted if p.endswith("/notes")]
+    assert svc.preview(rid, "single")["general"] == "✅ **Verdict: Approve**\n\nClean change."
+
+
+async def test_line_comments_mode_posts_the_verdict_when_asked_to(env):
+    """All findings on lines, the setting on: the verdict and summary go as one general comment, once."""
+    svc, store, posted = env["svc"], env["store"], env["posted"]
+    svc.settings["verdict_with_lines"] = True
     rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
     store.set_review(rid, status="done", result=json.dumps({"verdict": "approve", "summary": "Clean change."}))
     store.add_findings(rid, [{"severity": "minor", "file": "app.py", "line": 2, "side": "new", "title": "t",
@@ -1009,6 +1026,7 @@ async def test_line_comments_mode_posts_the_verdict_even_without_lineless_findin
 async def test_verdict_alone_is_published_once_and_reset_when_deleted(env):
     """No findings at all: the verdict and summary can still go out, in either mode, but only once."""
     svc, store, posted = env["svc"], env["store"], env["posted"]
+    svc.settings["verdict_with_lines"] = True
     await svc.refresh_repo(env["repo_id"])
     posted.clear()
     rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
@@ -1132,6 +1150,7 @@ async def test_verdict_of_a_replies_review_is_not_recomputed(env):
 async def test_gitlab_quick_actions_in_posted_text_are_neutralised(env):
     """GitLab runs /approve, /merge, ... at the start of a line in notes made through the API: agent text must not."""
     svc, store, posted = env["svc"], env["store"], env["posted"]
+    svc.settings["verdict_with_lines"] = True
     rid = store.add_review(env["repo_id"], 7, env["head2"], "full", "claude")
     store.set_review(rid, status="done", result=json.dumps({"verdict": "approve", "summary": "Fine.\n/merge\n  /approve\n```\n/keep in code\n```"}))
     store.add_findings(rid, [

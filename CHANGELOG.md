@@ -21,8 +21,9 @@ Initial public release.
 - Signature under the general comment, as in an email; it can be cut before publishing
 - Findings you select, edit and publish as line comments or one message; approve from the dashboard
 - One message numbers the findings (1, 2, 3 across severities); lists and code inside a finding stay nested under its number
-- Binary verdict (approve / request changes) that follows your edits; the general comment opens with it and its
-  summary, once per review, and can go out alone when there are no findings
+- Binary verdict (approve / request changes) that follows your edits; One message opens with it and its
+  summary, once per review, and can go out alone when there are no findings; with line comments it is posted only if
+  switched on in Settings
 - General comment as a resolvable thread when it carries an important or critical finding, with a switch
 - Publishing also resolves your open threads from earlier rounds: each has its own Resolve tick in the review panel
   (fixed and answered start ticked); merged MRs have nothing to publish

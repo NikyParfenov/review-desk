@@ -222,6 +222,10 @@ class Service:
             if not isinstance(text, str) or len(text) > MAX_SIGNATURE:
                 raise ServiceError(f"the signature must be a text of up to {MAX_SIGNATURE} characters")
             clean["signature"] = text.strip()
+        if "verdict_with_lines" in patch:
+            if not isinstance(patch["verdict_with_lines"], bool):
+                raise ServiceError("verdict_with_lines must be true or false")
+            clean["verdict_with_lines"] = patch["verdict_with_lines"]
         self.settings.update(clean)
         config.save_settings(clean)
         async with self.slots:  # a higher limit lets queued runs start right away
@@ -474,10 +478,12 @@ class Service:
         summary = (res.get("summary") or res.get("summary_en") or "").strip()  # older reviews used summary_en
         return VERDICT_LINE[res["verdict"]] + (f"\n\n{summary}" if summary else "")
 
-    def _general_body(self, review_id: int, general: list[dict]) -> str:
-        """The general MR comment: the verdict header (until it is posted), then the findings not posted on a line,
+    def _general_body(self, review_id: int, general: list[dict], mode: str) -> str:
+        """The general MR comment: the verdict header (until it is posted; with line comments only if the user
+        switched it on), then the findings not posted on a line,
         then the user's signature. Nothing to say = no comment, so no signature either."""
-        parts = [p for p in (self._verdict_header(review_id), general_note(general) if general else "") if p]
+        header = self._verdict_header(review_id) if mode == "single" or self.settings.get("verdict_with_lines") else ""
+        parts = [p for p in (header, general_note(general) if general else "") if p]
         sign = signature_block(self.settings.get("signature") or "")
         return "\n\n".join([*parts, sign] if parts and sign else parts)
 
@@ -521,7 +527,7 @@ class Service:
     def preview(self, review_id: int, mode: str) -> dict:
         inline, general = self._split(review_id, mode)
         return {"inline": [{"id": f["id"], "where": location(f), "body": inline_body(f)} for f in inline],
-                "general": self._general_body(review_id, general), "thread": thread_by_default(general),
+                "general": self._general_body(review_id, general, mode), "thread": thread_by_default(general),
                 "resolve": self._resolvable(self.store.review(review_id), skipped := []), "resolve_skipped": skipped}
 
     @staticmethod
@@ -570,7 +576,7 @@ class Service:
                 except Exception as e:
                     self.store.update_finding(f["id"], {"post_error": str(e)})
                     report["inline"].append({"id": f["id"], "error": str(e)})
-            body = general_override if general_override is not None else self._general_body(review_id, general)
+            body = general_override if general_override is not None else self._general_body(review_id, general, mode)
             # a signature left alone (the text above it was deleted in the dialog) is not a comment
             if body.strip() not in ("", signature_block(self.settings.get("signature") or "")):
                 thread = thread_by_default(general) if as_thread is None else as_thread

@@ -72,3 +72,11 @@ async def test_bad_signature_is_refused(svc):  # noqa: F811
     for bad in (5, None, "x" * 1001):
         with pytest.raises(ServiceError):
             await svc.update_settings({"signature": bad})
+
+
+async def test_verdict_with_line_comments_is_off_until_switched_on(svc):  # noqa: F811
+    assert svc.settings["verdict_with_lines"] is False
+    with pytest.raises(ServiceError):
+        await svc.update_settings({"verdict_with_lines": "yes"})
+    await svc.update_settings({"verdict_with_lines": True})
+    assert svc.preview(review(svc, "approve"), "inline")["general"].startswith("✅ **Verdict: Approve**")
