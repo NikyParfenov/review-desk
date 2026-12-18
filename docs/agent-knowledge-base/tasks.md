@@ -10,7 +10,7 @@ What is done, what is next, known debt.
 - Review queue with concurrency limit, Claude + Codex backends, locked-down agent runs
 - Findings: select, severity, edit EN text, post as line comments or one message; approve / unapprove toggle in the Approved column (drafts need an extra confirm); preview; publish; approve / unapprove
 - Tests: fake GitLab + real git origin; live Claude smoke + denial check; live Codex 0.174 smoke
-- English-only UI and agent output
+- English-only UI; agent output in English unless the review rules name another language
 - Missing CLIs tolerated: UI offers only installed agents, repo default falls back
 
 ## Next

@@ -100,7 +100,7 @@ the architecture is judged. Your own go on top, in three places that work togeth
 
 | Where | Use it for | Example |
 |---|---|---|
-| **All repositories**: "Review rules" in the header, under the built-in rules | your habits in every project | "write comments in Russian", "don't report style" |
+| **All repositories**: "Review rules" in the header, under the built-in rules | your habits in every project | "write comments in Russian" (English is the default), "don't report style" |
 | **One repository**: ⚙ → "Review rules for this repo" | what is special about the project | "migrations need a rollback", "ignore `generated/`" |
 | **A skill**: picked in the MR row or the repo header | a whole review method: what to check and in which order | a security review, a quick review |
 

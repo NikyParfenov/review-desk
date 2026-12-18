@@ -59,6 +59,9 @@ Reason: user preference; one language removes the duplicate body and the RU/EN d
 Consequences: old reviews in SQLite keep `*_ru` / `*_en` keys; the UI falls back to them. `findings.body_en` holds the
 comment text, `findings.body_ru` is a legacy column.
 
+Since 2026-12-18 English is only the default for agent output: the reviewer's rules may ask for another language. The UI
+stays English.
+
 ## One post mode per review, no verdict in the comment
 
 Decision: publishing has two modes for the whole review, "Line comments" and "One message" (`mode=inline|single`).
