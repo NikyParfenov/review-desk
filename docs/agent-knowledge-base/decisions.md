@@ -134,6 +134,18 @@ Consequences: Jira Cloud only. Without project keys, look-alikes such as `UTF-8`
 silently. With project keys, a 404 is shown (likely a typo). Ticket blocks for keys the agent was not given are
 dropped.
 
+## The prompt is extended with rules, not edited
+
+Decision: the user changes a review with layers: method (built-in or a skill), common rules for all repositories,
+repository rules (they win over the common ones). The frame in `prompt.py` is not editable. Rules win over the frame on
+focus, severity, architecture depth, tone and language, never on the output format, scope or limits.
+
+Reason: code depends on the frame: severity gives the verdict, thread statuses give the Resolve ticks, file/line give line
+comments. An edited copy of the prompt would also fall behind new versions. A whole own method is a skill.
+
+Consequences: without rules the prompt has no rules section. `GET /api/reviews/{id}/prompt` shows `prompt.md` of a run, so
+the user can see the result of all layers. The order of the layers is only asked for in the prompt, not enforced.
+
 ## Related
 
 - [Architecture](architecture.md)

@@ -7,6 +7,7 @@ import time
 import traceback
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from . import config, keychain
 from .agents.prompt import build_prompt, write_context
@@ -30,6 +31,7 @@ class ServiceError(Exception):
 MERGED_OPTIONS = (0, 3, 5, 7, 14, 30)  # 0 = don't show merged MRs
 MERGED_WINDOW = 14  # read this many days of merged MRs from GitLab; the UI filters down to the chosen N
 MAX_CONCURRENCY = 10
+MAX_RULES = 20_000  # characters of the common review rules
 AUTO_REFRESH_OPTIONS = (0, 5, 15, 30)  # minutes; 0 = only by hand
 REFRESH_AFTER_PUBLISH_SEC = 20  # re-reading the MR's status after posting gives up after this
 
@@ -202,6 +204,11 @@ class Service:
             if patch["auto_refresh_min"] not in AUTO_REFRESH_OPTIONS:
                 raise ServiceError(f"auto_refresh_min must be one of {AUTO_REFRESH_OPTIONS}")
             clean["auto_refresh_min"] = patch["auto_refresh_min"]
+        if "review_rules" in patch:
+            rules = patch["review_rules"]
+            if not isinstance(rules, str) or len(rules) > MAX_RULES:
+                raise ServiceError(f"review rules must be a text of up to {MAX_RULES} characters")
+            clean["review_rules"] = rules.strip()
         self.settings.update(clean)
         config.save_settings(clean)
         async with self.slots:  # a higher limit lets queued runs start right away
@@ -410,7 +417,8 @@ class Service:
                     texts += git.commit_subjects(state["base_sha"], state["head_sha"])
                 tickets, lookup = await lookup_tickets(repo if check else {}, texts, transport=self.transport)
                 extra = write_context(workdir, state, diff, idiff, tickets)
-                prompt = build_prompt(repo, state, extra, backend, has_tickets=bool(tickets))
+                prompt = build_prompt(repo, state, extra, backend, has_tickets=bool(tickets),
+                                      common_rules=self.settings.get("review_rules") or "")
                 out = await run_agent(backend, prompt, workdir, run_dir, self.settings, repo["skill"])
 
             # only blocks for tickets the agent was given (also when a fake or older runner skipped normalize)
@@ -677,6 +685,16 @@ class Service:
                         "refresh_error": self.refresh_errors.get(repo["id"])})
         return out
 
+    def _prompt_file(self, review_id: int) -> Path:
+        return config.RUNS_DIR / str(review_id) / "prompt.md"
+
+    def prompt(self, review_id: int) -> str:
+        """The exact prompt the agent of this run got."""
+        try:
+            return self._prompt_file(review_id).read_text()
+        except FileNotFoundError:
+            raise ServiceError("no prompt saved for this review: the agent did not start, or its run folder was deleted")
+
     def review_detail(self, review_id: int) -> dict:
         r = self.store.review(review_id)
         if not r:
@@ -686,6 +704,7 @@ class Service:
         return {"review": r, "mr": {k: mr.get(k) for k in ("iid", "title", "url", "author", "mode", "approved_by_me",
                                                            "head_sha", "description", "diff_stats")},
                 "threads": threads, "findings": self.store.findings(review_id), "resolve": self._resolvable(r),
+                "has_prompt": self._prompt_file(review_id).is_file(),
                 "elapsed": round((r["finished_at"] or time.time()) - r["created_at"])}
 
 

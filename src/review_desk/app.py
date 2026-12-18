@@ -9,6 +9,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import config, keychain
+from .agents.prompt import built_in_rules
 from .agents.runner import BACKENDS, available_backends
 from .agents.skills import list_codex_skills, list_skills
 from .providers.jira import normalize_jira_url
@@ -124,6 +125,7 @@ def create_app(service: Service | None = None) -> FastAPI:
                 "merged_days": s.settings.get("merged_days") or 0,
                 "auto_refresh_min": s.settings.get("auto_refresh_min") or 0,
                 "backends": available_backends(s.settings),
+                "review_rules": s.settings.get("review_rules") or "",
                 "running": s.active, "queued": len(s.tasks) - s.active, "config_path": str(config.CONFIG_PATH)}
 
     @app.post("/api/refresh-auto")
@@ -140,6 +142,10 @@ def create_app(service: Service | None = None) -> FastAPI:
     def skills():
         """Per agent: Claude can't call a Codex skill and vice versa."""
         return {"claude": list_skills(), "codex": list_codex_skills()}
+
+    @app.get("/api/built-in-rules")
+    def get_built_in_rules():
+        return {"text": built_in_rules()}
 
     def repo_data(body: RepoIn) -> dict:
         """Validated row data. Runs before anything is written, so a 400 leaves no half-saved repo or token."""
@@ -219,6 +225,10 @@ def create_app(service: Service | None = None) -> FastAPI:
     @app.get("/api/reviews/{review_id}")
     def review_detail(review_id: int, req: Request):
         return svc(req).review_detail(review_id)
+
+    @app.get("/api/reviews/{review_id}/prompt")
+    def review_prompt(review_id: int, req: Request):
+        return {"prompt": svc(req).prompt(review_id)}
 
     @app.post("/api/reviews/{review_id}/cancel")
     async def cancel(review_id: int, req: Request):

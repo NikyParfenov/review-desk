@@ -503,6 +503,21 @@ const reviewPending = (repoId = null) => guard(async () => {
 });
 $("#reviewPending").onclick = () => reviewPending();
 
+// ---------- common review rules ----------
+$("#editRules").onclick = () => guard(async () => {
+  $("#builtInRules").textContent = (await api("GET", "/api/built-in-rules")).text;
+  $("#rulesText").value = data.review_rules || "";
+  $("#rulesDialog").showModal();
+  $("#rulesText").focus();
+});
+$("#cancelRules").onclick = () => $("#rulesDialog").close();
+$("#saveRules").onclick = () => guard(async () => {
+  await api("PATCH", "/api/settings", { review_rules: $("#rulesText").value });
+  $("#rulesDialog").close();
+  toast("Saved: applies to new reviews");
+  await load();
+});
+
 // ---------- repo dialog ----------
 let editingRepo = null;
 function openRepoDialog(repo) {
@@ -587,7 +602,7 @@ async function showReview(id, quiet = false) {
   const { review: r, mr, findings, threads } = detail;
   $("#detail").classList.remove("hidden");
   $("#detailTitle").innerHTML = `<b><a href="${esc(mr.url)}" target="_blank">!${mr.iid}</a> ${esc(mr.title)}</b>
-    <div class="muted">${esc(mr.author)} · ${esc(r.backend)} · ${MODE[r.mode] || r.mode} · ${detail.elapsed}s · <code>${esc(r.head_sha.slice(0, 8))}</code>${methodNote(r.result?.agent_run)}</div>`;
+    <div class="muted">${esc(mr.author)} · ${esc(r.backend)} · ${MODE[r.mode] || r.mode} · ${detail.elapsed}s · <code>${esc(r.head_sha.slice(0, 8))}</code>${methodNote(r.result?.agent_run)}${detail.has_prompt ? ' · <button class="link" data-prompt title="What exactly the agent was told">Prompt</button>' : ""}</div>`;
   const res = r.result || {};
   const desc = (mr.description || "").trim();
   const project = (mr.url || "").split("/-/")[0];
@@ -623,6 +638,16 @@ async function showReview(id, quiet = false) {
     || (!findings.length && !hasVerdict(r) && !resolvable().length));
   updateSelCount();
 }
+
+$("#detailTitle").addEventListener("click", (e) => {
+  if (!e.target.closest("[data-prompt]")) return;
+  guard(async () => {
+    $("#promptText").textContent = (await api("GET", `/api/reviews/${openReview}/prompt`)).prompt;
+    $("#promptDialog").showModal();
+    $("#promptText").scrollTop = 0;
+  });
+});
+$("#closePrompt").onclick = () => $("#promptDialog").close();
 
 // which review method ran: built-in, or the repo's skill (and whether the agent really invoked it)
 function methodNote(run) {

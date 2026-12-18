@@ -89,15 +89,41 @@ The server listens on 127.0.0.1 only and rejects requests with a foreign `Host` 
 | Git URL | empty = https with the token; or your ssh URL |
 | Only my reviews | MRs where you are a reviewer; on by default. Off = every open MR of the project, the others in their own "Not a reviewer" section; "Review all" skips them. Also in the repo header |
 | Token | separate personal access token: `api` (comments, approve) + `read_repository` (https clone). Stored in the Keychain |
-| Review rules | repo-specific instructions appended to the prompt (ticket format, out-of-scope repos) |
+| Review rules | repo-specific instructions appended to the prompt (ticket format, out-of-scope repos); they win over the common rules (see [Review rules](#review-rules)) |
 | Jira (optional) | Jira Cloud URL, email, API token (Keychain, shared per site+email), project keys. Tickets found in the branch, title or commits (up to 3) are checked: done / missing / beyond the ticket |
 | Review method (per agent) | Built-in, or a skill, set separately for Claude (its plugins, `~/.claude/skills`) and Codex (`~/.codex/skills`, `~/.agents/skills`). Lists show descriptions; "Other…" takes any name. The repo header has the default agent and method too (saved at once); each MR row has its own selects for one run |
+
+## Review rules
+
+Every review starts from built-in rules: how findings are verified, what counts as critical / important / minor, when
+the architecture is judged. Your own go on top, in three places that work together:
+
+| Where | Use it for | Example |
+|---|---|---|
+| **All repositories**: "Review rules" in the header, under the built-in rules | your habits in every project | "write comments in Russian", "don't report style" |
+| **One repository**: ⚙ → "Review rules for this repo" | what is special about the project | "migrations need a rollback", "ignore `generated/`" |
+| **A skill**: picked in the MR row or the repo header | a whole review method: what to check and in which order | a security review, a quick review |
+
+Repository rules win over the common ones, and both win over the skill and the built-in rules. None of them changes the
+output format or the read-only limits. This order is an instruction to the agent, not something the code enforces.
+
+Rules apply to every review, for Claude and Codex; a skill is chosen per run, and each agent has its own. To write one,
+add `~/.claude/skills/<name>/SKILL.md` or `~/.codex/skills/<name>/SKILL.md` and reload the page. Claude never uses skills
+from the reviewed code: an MR must not steer its own review.
+
+"Prompt" in the review panel shows exactly what the agent of that run was told.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-rules-dark.png">
+  <img alt="Review rules dialog: the built-in rules, read-only, and your own rules below" src="docs/images/review-rules-light.png">
+</picture>
 
 ## Settings
 
 `~/.review-desk/config.json` (created on first run): `concurrency` (parallel agent runs, default 5; also in the header),
 `auto_refresh_min` (re-read GitLab every 5 / 15 / 30 minutes while the dashboard tab is visible, default 15, 0 = off;
 also in the header; only changed MRs are read in full and no review is started), `run_timeout_sec`,
+`review_rules` (your common rules; edited with "Review rules" in the header, see [Review rules](#review-rules)),
 `default_backend`, per-backend `model`, Claude `mcp_config` / `extra_allowed_tools` / `allowed_domains` /
 `review_plugins`, Codex `config_overrides`.
 

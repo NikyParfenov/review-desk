@@ -22,6 +22,7 @@
       <select id="autoRefresh"><option value="0">off</option><option value="5">every 5 min</option><option value="15">every 15 min</option><option value="30">every 30 min</option></select></label>
     <button id="refreshAll">Refresh all</button>
     <button id="reviewPending">Review all pending</button>
+    <button id="editRules" title="Your own rules for every review, in all repositories">Review rules</button>
     <button id="addRepo">+ Repository</button>
     <button id="themeToggle" title="Switch light / dark theme"></button>
   </div>
@@ -81,7 +82,7 @@
       <label>Project keys <input name="jira_keys" autocomplete="off" placeholder="ABC, DEF (empty = any key that exists in Jira)"></label>
       <span class="hint">Keys are taken from the branch, MR title and commit messages (up to 3 tickets). Review Desk reads them; the agent only gets the text. The token is stored in Keychain and shared by repos on the same Jira and email.</span>
     </fieldset>
-    <label>Review rules for this repo
+    <label>Review rules for this repo (added to the common Review rules; win over them)
       <textarea name="instructions" rows="5" placeholder="Optional. E.g.: ticket ID must be in the MR title; migrations need a rollback; ignore generated files."></textarea>
     </label>
     <div class="row">
@@ -91,6 +92,28 @@
       <button type="submit" class="primary">Save</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="rulesDialog">
+  <h2>Review rules for all repositories</h2>
+  <h3>Built-in rules</h3>
+  <div class="hint">Already in every review, read-only.</div>
+  <pre id="builtInRules" class="prompt-text" tabindex="0"></pre>
+  <h3>Your rules</h3>
+  <div class="hint">Added after the built-in ones in every new review, for Claude and Codex; where the two differ, yours win. Use them for what to look at or ignore, how to rate severity, how deep to go into architecture, and the tone and language of comments. Rules of a repository win over these. The output format and the read-only limits can't be changed here.</div>
+  <textarea id="rulesText" rows="6" maxlength="20000" aria-label="Review rules" placeholder="Optional. E.g.: write comments in Russian; don't report style; a missing test is minor; look closely at migrations."></textarea>
+  <div class="row">
+    <span class="grow"></span>
+    <button type="button" id="cancelRules">Cancel</button>
+    <button type="button" id="saveRules" class="primary">Save</button>
+  </div>
+</dialog>
+
+<dialog id="promptDialog">
+  <h2>Prompt of this review</h2>
+  <div class="hint">Exactly what the agent got, read-only. The MR itself (description, threads, diff) was given to it in separate files.</div>
+  <pre id="promptText" class="prompt-text" tabindex="0"></pre>
+  <div class="row"><span class="grow"></span><button type="button" id="closePrompt">Close</button></div>
 </dialog>
 
 <dialog id="publishDialog">

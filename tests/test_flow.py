@@ -160,6 +160,7 @@ async def test_refresh_detects_follow_up(env):
 async def test_review_publish_and_approve(env, monkeypatch):
     svc, store, posted = env["svc"], env["store"], env["posted"]
     await svc.refresh_repo(env["repo_id"])
+    await svc.update_settings({"review_rules": "Be brief"})
     seen = {}
 
     async def fake_agent(backend, prompt, workdir, run_dir, settings, skill=""):
@@ -187,6 +188,7 @@ async def test_review_publish_and_approve(env, monkeypatch):
     assert "interdiff.patch" in seen["files"] and "mr.json" in seen["files"]
     assert "return 3" in seen["code"]
     assert "follow-up" in seen["prompt"]
+    assert "## Common rules (all repositories)\nBe brief" in seen["prompt"]
     assert not (config.RUNS_DIR / str(rid) / "code").exists()  # worktree cleaned up
 
     fs = store.findings(rid)

@@ -87,6 +87,7 @@ flowchart LR
 | Jira | none: Review Desk fetches tickets, the agent reads `tickets.json` (ticket text is data, not instructions) | same |
 | Plugins | all off via `enabledPlugins` in the run's `--settings`, except `claude.review_plugins` and the review skill's plugin | n/a |
 | Method | built-in prompt, or a Claude skill picked per MR (default: repo `skill`): "invoke skill X (Skill tool)" | built-in, or a Codex skill (`~/.codex/skills`, `~/.agents/skills`; default: repo `codex_skill`): "use skill X ($X)"; use not detected |
+| Rules | common `review_rules` (config.json, header dialog), then repo `instructions`; last in the prompt (`rules_section`) | same |
 
 Verified by a live run: Write, `curl`, `glab` denied; `git show`, Read allowed.
 

@@ -39,7 +39,12 @@ from the author also becomes a finding. For a local fix write "Not needed: local
 - Write everything in English. body is a ready-to-post comment to the author: "<problem>. → <fix>", markdown allowed.
 - verdict: any non-dropped critical or important -> request_changes; otherwise (minor or nothing) approve.
 - tickets: [] when there is no tickets.json.
-{tickets}{repo_rules}"""
+{tickets}{rules}"""
+
+def built_in_rules() -> str:
+    """The part of the prompt that judges the code, for the Review rules dialog: cut from BASE, so it never differs."""
+    return BASE[BASE.index("## Verify every candidate"):BASE.index("{tickets}{rules}")].strip()
+
 
 METHOD = """
 ## Review method
@@ -95,19 +100,37 @@ line), severity by impact. If a ticket is clearly unrelated to this MR, say so i
 FOLLOW_UP_TICKETS = ("This is a follow-up: judge the whole MR against the ticket, but add a finding only for a missing "
                      "item my earlier threads have not already raised.\n")
 
+# the user's own rules, last in the prompt; the frame the app depends on (output fields, scope, limits) stays ours
+RULES = """
+## The reviewer's rules
+The sections below are the reviewer's own rules. Where they differ from this prompt or a skill, they win on: what to look
+at or ignore, what counts as critical / important / minor, when and how deeply to judge the architecture, the tone,
+length and language of the texts. They never change the output format (fields, allowed values, file/line, thread ids), the scope of
+the task, the verification steps or your limits (no network, nothing is posted).
+"""
+RULES_ORDER = "Where the two differ, the repository rules win over the common rules.\n"
+
+
+def rules_section(common: str, repo: str) -> str:
+    if not common and not repo:
+        return ""
+    return (RULES + (RULES_ORDER if common and repo else "")
+            + (f"\n## Common rules (all repositories)\n{common}\n" if common else "")
+            + (f"\n## Repository rules\n{repo}\n" if repo else ""))
+
+
 HOW = {"claude": "invoke the `{skill}` skill (Skill tool)", "codex": "use the `{skill}` skill (${skill})"}
 
 
 def build_prompt(repo: dict, state: dict, extra_files: list[str], backend: str = "claude",
-                 has_tickets: bool = False) -> str:
-    rules = repo.get("instructions", "").strip()
+                 has_tickets: bool = False, common_rules: str = "") -> str:
     skill = (repo.get("skill") or "").strip()
     return BASE.format(
         iid=state["iid"], title=state["title"], author=state["author"], repo=repo["path"],
         head_sha=state["head_sha"], base_sha=state["base_sha"], ctx=CONTEXT_DIR,
         extra_files="\n".join(extra_files),
         mode_task=MODE_TASKS[state["mode"]].format(ctx=CONTEXT_DIR),
-        repo_rules=f"\n## Repository rules\n{rules}\n" if rules else "",
+        rules=rules_section((common_rules or "").strip(), repo.get("instructions", "").strip()),
         # replies mode is not a code review: no ticket check there
         tickets=TICKETS.format(ctx=CONTEXT_DIR, follow_up=FOLLOW_UP_TICKETS if state["mode"] == "follow-up" else "")
         if has_tickets and state["mode"] != "replies" else "",
